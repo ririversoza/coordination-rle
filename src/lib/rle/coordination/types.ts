@@ -94,6 +94,8 @@ export type DayInjection = {
   subject: string;
   body: string;
   unlocks?: string[]; // optional prerequisite keys stamped when delivered
+  // Optional world calendar blocks added simultaneously on delivery (e.g. emergency room closure).
+  addEvents?: CalendarEvent[];
 };
 
 export type SlotRule = {

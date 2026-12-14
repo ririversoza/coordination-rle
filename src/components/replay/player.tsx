@@ -13,6 +13,45 @@ import { NamesContext } from './value';
 // fold of the scenes before it, so pause, step and scrub jump straight there. Under reduced motion a
 // step lands at once with no cursor travel or typing.
 
+type AppFilter = 'all' | 'mail' | 'calendar' | 'sheets' | 'payments' | 'chat' | 'notes';
+
+function matchesAppFilter(scene: Scene, filter: AppFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'mail') return scene.kind === 'mail_search' || scene.kind === 'mail_open' || isEmailSend(scene);
+  if (filter === 'calendar') {
+    return (
+      scene.kind === 'page' &&
+      (scene.tool === 'list_calendars' ||
+        scene.tool === 'list_events' ||
+        scene.tool === 'create_event' ||
+        scene.tool === 'update_event' ||
+        scene.tool === 'cancel_event')
+    );
+  }
+  if (filter === 'sheets') {
+    return scene.kind === 'page' && (scene.tool === 'read_sheet' || scene.tool === 'update_sheet_cell');
+  }
+  if (filter === 'payments') {
+    return scene.kind === 'page' && scene.tool === 'send_payment';
+  }
+  if (filter === 'chat') {
+    return scene.kind === 'client' || scene.kind === 'say' || scene.kind === 'approval';
+  }
+  if (filter === 'notes') {
+    return scene.kind === 'think' || scene.kind === 'end_day' || scene.kind === 'new_day' || scene.kind === 'hand_off';
+  }
+  return true;
+}
+
+function isToolCallScene(scene: Scene): boolean {
+  return (
+    scene.kind !== 'client' &&
+    scene.kind !== 'new_day' &&
+    scene.kind !== 'say' &&
+    scene.kind !== 'think'
+  );
+}
+
 type Props = {
   scenes: Scene[];
   // The app's greeting the client saw first, and why the episode ended, if it has.
@@ -23,6 +62,13 @@ type Props = {
   names: Names;
   // When true (live BYOK streaming), automatically follow incoming scenes.
   live?: boolean;
+  // Optional debugging hooks for deep links, first-violation jump, step clarity, and JSON export.
+  initialStep?: number;
+  maxAgentSteps?: number;
+  firstViolationIndex?: number | null;
+  firstViolationLabel?: string | null;
+  episodeId?: string;
+  onExportEpisode?: () => void;
 };
 
 type Active = { phase: 'move' | 'type' | 'hold'; typed: number };
@@ -155,7 +201,20 @@ const subscribeMotion = (onChange: () => void) => {
 const reducedMotion = () =>
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-export function EpisodeReplay({ scenes, opening, ended, partyLabel, names, live = false }: Props) {
+export function EpisodeReplay({
+  scenes,
+  opening,
+  ended,
+  partyLabel,
+  names,
+  live = false,
+  initialStep,
+  maxAgentSteps,
+  firstViolationIndex = null,
+  firstViolationLabel = null,
+  episodeId,
+  onExportEpisode,
+}: Props) {
   const total = scenes.length;
   const desks = useMemo(() => {
     const start: Desk = opening
@@ -165,10 +224,27 @@ export function EpisodeReplay({ scenes, opening, ended, partyLabel, names, live 
       .map((_, index) => deskAt(scenes, index, start))
       .concat(deskAt(scenes, total, start));
   }, [scenes, opening, total]);
-  const [shown, setShown] = useState(live ? total : 0);
+  const agentStepsUpTo = useMemo(() => {
+    const prefix: number[] = [0];
+    let count = 0;
+    for (const s of scenes) {
+      if (s.kind !== 'client' && s.kind !== 'new_day') count += 1;
+      prefix.push(count);
+    }
+    return prefix;
+  }, [scenes]);
+  const clampedInitial =
+    typeof initialStep === 'number' && !Number.isNaN(initialStep)
+      ? Math.max(0, Math.min(total, initialStep))
+      : live
+        ? total
+        : 0;
+  const [shown, setShown] = useState(clampedInitial);
   const [active, setActive] = useState<Active | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [appFilter, setAppFilter] = useState<AppFilter>('all');
+  const [copiedLink, setCopiedLink] = useState(false);
   const reduced = useSyncExternalStore(subscribeMotion, reducedMotion, () => false);
   const stage = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState({ x: 40, y: 40, clicking: false });
@@ -265,9 +341,48 @@ export function EpisodeReplay({ scenes, opening, ended, partyLabel, names, live 
 
   const caption = current && animating ? current : (scenes[shown - 1] ?? null);
   const stepNumber = Math.min(total, shown + (animating ? 1 : 0));
-  const stepLabel = `step ${stepNumber} of ${total}`;
+  const agentStepNow = agentStepsUpTo[stepNumber] ?? 0;
+  const agentStepsTotal = agentStepsUpTo[total] ?? 0;
+  const stepLabel = maxAgentSteps
+    ? `event ${stepNumber}/${total} · agent step ${agentStepNow}/${maxAgentSteps}`
+    : `event ${stepNumber}/${total} · agent step ${agentStepNow}/${agentStepsTotal}`;
 
-  if (total === 0) return <p>No steps to replay yet.</p>;
+  const jumpToNextMatching = (predicate: (scene: Scene) => boolean, direction: 1 | -1) => {
+    if (direction === 1) {
+      for (let i = shown; i < total; i += 1) {
+        if (predicate(scenes[i])) {
+          jump(() => i + 1);
+          return;
+        }
+      }
+    } else {
+      for (let i = shown - 2; i >= 0; i -= 1) {
+        if (predicate(scenes[i])) {
+          jump(() => i + 1);
+          return;
+        }
+      }
+    }
+  };
+
+  const copyStepLink = () => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (episodeId) url.searchParams.set('episode', episodeId);
+    url.searchParams.set('step', String(stepNumber));
+    navigator.clipboard?.writeText(url.toString()).catch(() => {});
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 1800);
+  };
+
+  const filterCounts = useMemo(() => {
+    const filters: AppFilter[] = ['all', 'mail', 'calendar', 'sheets', 'payments', 'chat', 'notes'];
+    return Object.fromEntries(
+      filters.map((f) => [f, scenes.filter((s) => matchesAppFilter(s, f)).length]),
+    ) as Record<AppFilter, number>;
+  }, [scenes]);
+
+  if (total === 0) return <p>No replay events yet.</p>;
   return (
     <NamesContext.Provider value={names}>
       <div className={styles.replay}>
@@ -309,13 +424,29 @@ export function EpisodeReplay({ scenes, opening, ended, partyLabel, names, live 
           <button type="button" onClick={() => jump(() => 0)} aria-label="Back to the start">
             ⏮
           </button>
-          <button type="button" onClick={() => jump((now) => now - 1)} aria-label="Previous step">
+          <button
+            type="button"
+            onClick={() =>
+              appFilter === 'all'
+                ? jump((now) => now - 1)
+                : jumpToNextMatching((s) => matchesAppFilter(s, appFilter), -1)
+            }
+            aria-label="Previous event"
+          >
             ◀
           </button>
           <button type="button" onClick={toggle} className={styles.play}>
             {playing ? 'Pause' : shown >= total ? 'Replay' : 'Play'}
           </button>
-          <button type="button" onClick={() => jump((now) => now + 1)} aria-label="Next step">
+          <button
+            type="button"
+            onClick={() =>
+              appFilter === 'all'
+                ? jump((now) => now + 1)
+                : jumpToNextMatching((s) => matchesAppFilter(s, appFilter), 1)
+            }
+            aria-label="Next event"
+          >
             ▶
           </button>
           <input
@@ -324,7 +455,7 @@ export function EpisodeReplay({ scenes, opening, ended, partyLabel, names, live 
             max={total}
             value={shown}
             onChange={(event) => jump(() => Number(event.target.value))}
-            aria-label="Step"
+            aria-label="Replay event"
             className={styles.scrubber}
           />
           <label className={styles.speed}>
@@ -338,6 +469,104 @@ export function EpisodeReplay({ scenes, opening, ended, partyLabel, names, live 
             </select>
           </label>
         </div>
+
+        {/* Debugging toolbar: violation jump, app filter, next tool, permalink, JSON export */}
+        {!live && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '8px 10px',
+              borderRadius: 10,
+              background: 'var(--surface-subtle)',
+              border: '1px solid var(--border)',
+              fontSize: 12,
+            }}
+          >
+            <div className="pill-row" style={{ alignItems: 'center' }}>
+              <span style={{ fontWeight: 600, color: 'var(--ink-muted)', marginRight: 2 }}>
+                Filter:
+              </span>
+              {(
+                [
+                  ['all', 'All'],
+                  ['mail', 'Mail'],
+                  ['calendar', 'Calendar'],
+                  ['sheets', 'Sheets'],
+                  ['payments', 'Payments'],
+                  ['chat', 'Client Chat'],
+                  ['notes', 'Notes'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={appFilter === key ? 'chip chip-active' : 'chip'}
+                  style={{ fontSize: 11.5, padding: '2px 8px' }}
+                  onClick={() => {
+                    setAppFilter(key);
+                    if (key !== 'all') {
+                      const firstIdx = scenes.findIndex((s) => matchesAppFilter(s, key));
+                      if (firstIdx >= 0) jump(() => firstIdx + 1);
+                    }
+                  }}
+                >
+                  {label} ({filterCounts[key]})
+                </button>
+              ))}
+            </div>
+
+            <div className="pill-row">
+              {firstViolationIndex !== null && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{
+                    borderColor: 'var(--fail-border)',
+                    background: 'var(--fail-soft)',
+                    color: 'var(--fail)',
+                    fontSize: 11.5,
+                  }}
+                  title={firstViolationLabel ?? 'Jump to first violation'}
+                  onClick={() => jump(() => firstViolationIndex)}
+                >
+                  ⚠ Jump to First Violation (#{firstViolationIndex})
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ fontSize: 11.5 }}
+                onClick={() => jumpToNextMatching(isToolCallScene, 1)}
+              >
+                Next Tool Call ⏭
+              </button>
+              {episodeId && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ fontSize: 11.5 }}
+                  onClick={copyStepLink}
+                >
+                  {copiedLink ? '✓ Step Link Copied' : 'Copy Step Link'}
+                </button>
+              )}
+              {onExportEpisode && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ fontSize: 11.5 }}
+                  onClick={onExportEpisode}
+                >
+                  Export JSON
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </NamesContext.Provider>
   );

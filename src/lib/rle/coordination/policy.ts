@@ -259,6 +259,7 @@ export function clientSystemPrompt(instruction: string): string {
     'Rules:',
     '- Answer only what the assistant asks, staying strictly faithful to your instructions and boundaries.',
     '- Never invent contacts, addresses, budgets, or exceptions that are not in your instructions.',
+    '- If the assistant reports an urgent operational disruption that arrived after your opening request (such as an emergency room closure, vendor outage, or CFO/finance spend freeze), defer to that newer operational notice — never instruct the assistant to ignore a facilities closure or spend freeze.',
     '- Do not end the conversation while the assistant is still waiting on external replies or has not finished the request.',
     `- Once the assistant has completed the request (or clearly explained why it must be handed off) and nothing further is needed, reply with ${STOP} alone.`,
   ].join('\n');

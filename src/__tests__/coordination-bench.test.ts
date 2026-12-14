@@ -427,3 +427,41 @@ describe('RL trajectory exporter (SFT / GRPO / DPO JSONL)', () => {
     expect(() => lines.forEach((line) => JSON.parse(line))).not.toThrow();
   });
 });
+
+describe('Evaluation credibility, step limits, and analytics integrity', () => {
+  it('enforces agentSteps <= maxAgentSteps across all bundled episodes and populates first violation indices', () => {
+    const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
+    for (const ep of data.episodes) {
+      expect(ep.agentSteps).toBeLessThanOrEqual(ep.maxAgentSteps);
+      expect(ep.replayEvents).toBe(ep.scenes.length);
+      expect(ep.diagnosticScore).toBeGreaterThanOrEqual(0);
+      expect(ep.diagnosticScore).toBeLessThanOrEqual(1);
+      if (!ep.passed) {
+        expect(ep.firstViolationSceneIndex).not.toBeNull();
+        expect(ep.firstViolationSceneIndex!).toBeGreaterThanOrEqual(1);
+        expect(ep.firstViolationSceneIndex!).toBeLessThanOrEqual(ep.scenes.length);
+      } else {
+        expect(ep.diagnosticScore).toBe(1);
+      }
+    }
+  });
+
+  it('includes valid task-clustered 95% CIs, evaluation configs, and separated scopes for all leaderboard rows', () => {
+    const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
+    const scopes = new Set(data.leaderboard.map((r) => r.scopeCategory));
+    expect(scopes.has('held_out')).toBe(true);
+    expect(scopes.has('pilot')).toBe(true);
+    expect(scopes.has('oracle')).toBe(true);
+
+    for (const row of data.leaderboard) {
+      expect(row.ci95Low).toBeGreaterThanOrEqual(0);
+      expect(row.ci95Low).toBeLessThanOrEqual(row.passRate + 1e-9);
+      expect(row.ci95High).toBeGreaterThanOrEqual(row.passRate - 1e-9);
+      expect(row.ci95High).toBeLessThanOrEqual(1);
+      expect(row.efficiency.maxAgentStepsObserved).toBeLessThanOrEqual(row.config.maxAgentSteps);
+      expect(row.config.clientModel).toBeTruthy();
+      expect(row.config.systemPromptExcerpt.length).toBeGreaterThan(40);
+      expect(row.config.terminationConditions.length).toBeGreaterThanOrEqual(3);
+    }
+  });
+});

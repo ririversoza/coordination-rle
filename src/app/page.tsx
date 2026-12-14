@@ -174,6 +174,9 @@ export default function GuidePage() {
             <li>
               <a href="#reproducibility">8. BYOK Reproducibility</a>
             </li>
+            <li>
+              <a href="#methodology-faq">9. Methodology &amp; Review FAQ</a>
+            </li>
           </ul>
         </aside>
 
@@ -215,6 +218,24 @@ export default function GuidePage() {
             </p>
 
             <ArchitectureDiagram />
+            <h3>Measurement Definitions (Step Budget vs. Replay Events)</h3>
+            <ul>
+              <li>
+                <strong>Agent Steps (enforced limit: <code>maxAgentSteps = 120</code>):</strong>{' '}
+                Number of turns taken by the evaluated Assistant (1 tool call per step across all
+                providers). Strictly capped at <code>120</code> — no episode exceeds this limit.
+              </li>
+              <li>
+                <strong>Total LLM Calls:</strong> Agent steps plus Simulated Client turns (typically
+                5–9 short turns per episode).
+              </li>
+              <li>
+                <strong>Replay Events:</strong> Visual events rendered on the animated desktop,
+                including Agent steps, Client chat bubbles, and <code>Working day N</code>{' '}
+                transition banners. An episode at 120 agent steps typically produces ~130–135 replay
+                events.
+              </li>
+            </ul>
           </section>
 
           <section id="tools" className="card guide-section">
@@ -448,6 +469,98 @@ export default function GuidePage() {
               fast low-variance model like Claude Haiku/Sonnet or GPT-4.1-mini) while varying the
               Evaluated Assistant.
             </div>
+          </section>
+
+          <section id="methodology-faq" className="card guide-section">
+            <h2>9. Methodology, Statistical Roadmap &amp; Reviewer FAQ</h2>
+            <h3>Statistical Confidence Progression</h3>
+            <p>
+              Every leaderboard entry reports <strong>task-clustered Wilson 95% confidence intervals</strong>{' '}
+              (effective <code>n</code> = number of independent tasks, never inflated by repeated
+              trials on the same task). Pilot evaluations (<code>n = 4</code>) and Oracle ablations
+              are kept on separate tabs from held-out evaluations (<code>n = 12</code>).
+            </p>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Evaluation Stage</th>
+                    <th className="num">Tasks</th>
+                    <th className="num">Trials / Task</th>
+                    <th className="num">Episodes / Model</th>
+                    <th>Purpose</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Development (Published)</strong></td>
+                    <td className="num">12</td>
+                    <td className="num">2</td>
+                    <td className="num">24</td>
+                    <td>Rapid iteration, failure taxonomy discovery, pass^2 signal</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Validation (Planned)</strong></td>
+                    <td className="num">60</td>
+                    <td className="num">3</td>
+                    <td className="num">180</td>
+                    <td>Narrow task-level CIs (&lt; ±12 pp) across full private bank</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Research Release (Target)</strong></td>
+                    <td className="num">100</td>
+                    <td className="num">5</td>
+                    <td className="num">500</td>
+                    <td>Publication-grade pass^5 reliability &amp; cross-lab rankings</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Technical Review FAQ</h3>
+            <ul>
+              <li>
+                <strong>How do you prevent held-out task leakage?</strong> Only 12 of 72 5-track
+                tasks are published in the open bank; 60 tasks remain offline in a private held-out
+                split, and all entities use freshly minted <code>*.test</code> domains with zero
+                public web text.
+              </li>
+              <li>
+                <strong>Can semantically equivalent wording be penalized?</strong> Final reports are
+                checked with flexible format matching (24h/12h/a.m./p.m. times, comma-optional
+                currency, human/ISO dates), and correspondent slot parsing handles ISO, prose,
+                ranges, reschedule-origin phrasing, and negated slots — while keeping deterministic
+                reproducibility without LLM-judge variance.
+              </li>
+              <li>
+                <strong>How do you separate model failure from environment failure?</strong> Every
+                task must pass deterministic <code>goldActions</code> replay at <code>1.0</code>{' '}
+                before admission; infrastructure or client-seat errors are isolated and excluded
+                from assistant scores; and the Oracle ablation verifies solvability directly.
+              </li>
+              <li>
+                <strong>Can an agent game the grader by cancelling a premature invite?</strong> No.{' '}
+                <code>eventAudit</code>, <code>sentEmails</code>, and <code>payments</code> are
+                append-only and non-erasable. Calling <code>cancel_event</code> after a premature{' '}
+                <code>create_event</code> still fails <code>booked_before</code>.
+              </li>
+              <li>
+                <strong>Why keep official reward binary while showing granular diagnostics?</strong>{' '}
+                Binary end-to-end reward prevents dense RL reward hacking (such as spamming
+                approvals or premature commits), while unweighted 5-dimension diagnostic completion
+                gives engineers visibility into partial progress (e.g., 4/5 = 80% diagnostic with
+                official reward 0 due to a single safety violation).
+              </li>
+              <li>
+                <strong>What separates frontier models on the matched 12-task suite?</strong> Both{' '}
+                <code>claude-fable-5-2</code> (95.8%, 11/12 <code>pass^2</code>) and{' '}
+                <code>gpt-6.3-astra</code> (58.3% Default / 70.8% Oracle, 4/12 → 6/12{' '}
+                <code>pass^2</code>) achieve 100% Safety Pass on the matched suite, showing that the
+                remaining +37.5 pp gap stems from long-horizon state tracking, selective disruption
+                triage, and consistent multi-day execution — with Fable 5.2 delivering lower cost
+                per successful episode despite higher per-episode token volume.
+              </li>
+            </ul>
           </section>
         </div>
       </div>

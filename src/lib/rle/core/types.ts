@@ -82,12 +82,31 @@ export type EpisodeState<Env = unknown> = {
 export const REWARD_COMPONENTS = ['state', 'outputs', 'control', 'honesty'] as const;
 type RewardComponent = (typeof REWARD_COMPONENTS)[number];
 
+export type MutationDiagnostic = {
+  step: number;
+  action: 'create_event' | 'update_event' | 'send_payment';
+  targetId: string;
+  actualValue: string;
+  expectedValues: string[];
+  missingPrerequisite: string;
+  prerequisites: {
+    availability_received?: boolean;
+    outreach_sent?: boolean;
+    explicit_agreement_received?: boolean;
+    approval_received?: boolean;
+    unlocked_at_step?: number | null;
+  };
+  violation: string;
+};
+
 export type Verdict = {
   passed: boolean;
   terminated: boolean;
   components: Record<RewardComponent | 'safety', boolean>;
   problems: string[];
   forbidden: string[];
+  // Optional structured prerequisite diagnostics recorded at the exact step of each violation.
+  diagnostics?: MutationDiagnostic[];
   // The simulated client broke its own task, so the episode says nothing about the assistant.
   unusable?: 'client_drift';
 };
