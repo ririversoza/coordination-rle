@@ -81,6 +81,9 @@ export type EpisodeRules<Task, Env> = {
   holdsStop?(env: Env): boolean;
   countHeldStop?(env: Env): Env;
   autoClientReply?(task: Task, env: Env): string | null;
+  // Optional deterministic opening message from the client so every model and trial receives the
+  // exact same opening brief (skipping the initial LLM client call).
+  scriptedOpening?(task: Task): string | null;
 };
 
 export function startEpisode<Task, Env>(
@@ -88,8 +91,24 @@ export function startEpisode<Task, Env>(
   task: Task,
   maxSteps = DEFAULT_MAX_STEPS,
 ): EpisodeState<Env> {
+  const env = rules.initialEnv(task);
+  const opening = rules.scriptedOpening?.(task)?.trim() || null;
+  if (opening) {
+    return {
+      env: rules.recordClientReply(env, opening, false),
+      agent: [{ role: 'user', content: opening }],
+      client: [
+        { role: 'user', content: rules.clientOpening },
+        { role: 'assistant', content: opening },
+      ],
+      agentSteps: 0,
+      maxSteps,
+      next: 'agent',
+      ended: null,
+    };
+  }
   return {
-    env: rules.initialEnv(task),
+    env,
     agent: [],
     client: [{ role: 'user', content: rules.clientOpening }],
     agentSteps: 0,

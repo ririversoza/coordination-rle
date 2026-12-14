@@ -33,10 +33,21 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <footer className="site-footer">
           <div className="site-footer-inner">
             <span>
-              <strong>Coordination RLE</strong> · Magic-Grounded Multi-Party Executive Coordination
-              Benchmark (Zero-PII <code>*.test</code> worlds · Deterministic Grader)
+              <strong>Coordination RLE</strong> by <strong>Magic Labs Research</strong> ·
+              Zero-PII <code>*.test</code> worlds · Deterministic Grader ·{' '}
+              <a
+                href="https://github.com/ririversoza/coordination-rle"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open Source &amp; Rescore CLI on GitHub ↗
+              </a>
             </span>
-            <span>BYOK API keys are kept strictly in browser memory and never logged or stored.</span>
+            <span>
+              BYOK API keys are held in browser memory and forwarded transiently over HTTPS via
+              this app&apos;s stateless server proxy to your chosen provider — never logged,
+              cached, or stored.
+            </span>
           </div>
         </footer>
       </body>

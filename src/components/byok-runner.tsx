@@ -527,9 +527,10 @@ export function ByokRunner({
         JSON.
       </PageHeader>
       <div className="callout" style={{ margin: 0 }}>
-        <strong>Your key stays in this tab.</strong> It is kept in browser memory only and sent
-        over HTTPS to the provider you pick, through a proxy that keeps nothing. It is never
-        logged, cached or written to disk.
+        <strong>Your key is never stored.</strong> It stays in browser memory on this tab and is
+        forwarded transiently over HTTPS through this app&apos;s stateless server proxy (
+        <code>/api/byok/*</code>) directly to the provider you pick. It is never logged, cached,
+        or written to disk.
       </div>
 
       {/* Model Credentials Card */}

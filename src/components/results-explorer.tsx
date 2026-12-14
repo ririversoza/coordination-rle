@@ -272,8 +272,17 @@ function PairedBootstrapCallout({ cmp }: { cmp: PairedComparison | undefined }) 
   const loPp = (cmp.ci95Low * 100).toFixed(1);
   const hiPp = (cmp.ci95High * 100).toFixed(1);
   const pText = cmp.pTwoSided < 0.0001 ? '< 0.0001' : cmp.pTwoSided.toFixed(4);
+  const holmText =
+    cmp.pHolmAdjusted !== undefined
+      ? cmp.pHolmAdjusted < 0.0001
+        ? '< 0.0001'
+        : cmp.pHolmAdjusted.toFixed(4)
+      : null;
+  const effectiveP = cmp.pHolmAdjusted ?? cmp.pTwoSided;
   const sigNote =
-    cmp.pTwoSided < 0.05 ? 'significant at α = 0.05' : 'not significant at α = 0.05';
+    effectiveP < 0.05
+      ? 'conditional on these tasks at α = 0.05'
+      : 'not significant at α = 0.05';
   return (
     <div className="callout" style={{ margin: 0 }}>
       <strong>
@@ -290,9 +299,17 @@ function PairedBootstrapCallout({ cmp }: { cmp: PairedComparison | undefined }) 
         {loPp} to {cmp.ci95High >= 0 ? '+' : ''}
         {hiPp} pp
       </code>{' '}
-      ({cmp.resamples.toLocaleString()} resamples, seed <code>{cmp.bootstrapSeed}</code>, 2.5th–97.5th
-      percentile) · Exact paired sign-flip permutation{' '}
-      <code>p {cmp.pTwoSided < 0.0001 ? pText : `= ${pText}`}</code> ({sigNote}).
+      ({cmp.resamples.toLocaleString()} resamples, seed <code>{cmp.bootstrapSeed}</code>) · Exact
+      paired sign-flip permutation{' '}
+      <code>p {cmp.pTwoSided < 0.0001 ? pText : `= ${pText}`}</code>
+      {holmText !== null && (
+        <>
+          {' '}
+          (Holm-Bonferroni adjusted across {cmp.comparisonFamilySize ?? 3} pairs:{' '}
+          <code>p_adj {cmp.pHolmAdjusted! < 0.0001 ? holmText : `= ${holmText}`}</code>)
+        </>
+      )}{' '}
+      · {sigNote}.
     </div>
   );
 }
@@ -536,11 +553,24 @@ export function ResultsExplorer({
         </div>
         <h1>Benchmark Results, Analytics &amp; Episode Replays</h1>
         <p className="hero-sub">
-          Matched frontier model evaluations across 24 balanced 5-track coordination tasks (144
-          episodes) and 10 adversarial edge cases (40 episodes), with task-clustered bootstrap 95%
-          CIs (10,000 resamples, seed <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile),
-          Wilson score <code>pass^2</code> intervals, exact paired sign-flip permutation tests, and{' '}
-          <strong>100% interactive replay coverage ({data.publishedReplayCount}/{data.publishedReplayCount})</strong>.
+          Evaluated December 14, 2026 by <strong>Magic Labs Research</strong> across 24 balanced
+          5-track tasks (6 instantiations × 4 archetypes; 144 episodes) and 10 adversarial edge
+          cases (40 episodes). Every score is deterministically reproducible from the open engine
+          via <code>npm run rescore</code> on{' '}
+          <a
+            href="https://github.com/ririversoza/coordination-rle"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub
+          </a>
+          , with task-clustered bootstrap 95% CIs (seed <code>{data.bootstrapSeed}</code>), Wilson
+          score <code>pass^2</code> intervals, Holm-Bonferroni adjusted exact paired permutation
+          tests, and{' '}
+          <strong>
+            100% interactive replay coverage ({data.publishedReplayCount}/{data.publishedReplayCount})
+          </strong>
+          .
         </p>
         <div className="btn-row">
           <Link href="/benchmark" className="btn btn-primary">
@@ -600,9 +630,12 @@ export function ResultsExplorer({
               <strong>
                 5-Track Benchmark (24 balanced tasks × 2 trials = 48 episodes/model · 144 episodes):
               </strong>{' '}
-              6 tasks per archetype across Sequential Rebudget, Room Pool Cascade, Selective Triage,
-              and Triage + Pool—evaluated blind prior to publication and now released in full for
-              side-by-side trajectory inspection and BYOK reproduction. An additional{' '}
+              6 parameterizations per archetype across 4 workflow templates (Sequential Rebudget,
+              Room Pool Cascade, Selective Triage, and Triage + Pool) — evaluated blind prior to
+              publication and now released in full for side-by-side inspection and local{' '}
+              <code>npm run rescore</code> verification. Because all 24 tasks instantiate 4 core
+              templates, paired permutation tests below are conditional on these 24 tasks and
+              descriptive for broader cross-domain generalization. An additional{' '}
               <strong>{data.privateHoldoutCount} five-track tasks</strong> remain strictly offline
               in the Private Holdout split.
             </div>

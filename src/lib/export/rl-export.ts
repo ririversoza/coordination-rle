@@ -1,7 +1,7 @@
-import type { ArchetypeId, ReferenceEpisodeSnapshot } from '@/data/types';
-import type { Scene } from '@/lib/replay/scenes';
-import { LEAN_POLICY } from '@/lib/rle/coordination/policy';
-import type { Verdict } from '@/lib/rle/core/types';
+import type { ArchetypeId, ReferenceEpisodeSnapshot } from '../../data/types';
+import type { Scene } from '../replay/scenes';
+import { LEAN_POLICY } from '../rle/coordination/policy';
+import type { Verdict } from '../rle/core/types';
 
 export type RlExportFormat = 'sft' | 'rl' | 'dpo';
 
@@ -72,6 +72,33 @@ export interface DpoPairRecord {
   rejected: ChatMessage[];
 }
 
+function extractPageArgs(scene: Extract<Scene, { kind: 'page' }>): Record<string, unknown> {
+  if (scene.toolArgs && typeof scene.toolArgs === 'object') {
+    return scene.toolArgs as Record<string, unknown>;
+  }
+  if (
+    scene.data &&
+    typeof scene.data === 'object' &&
+    !Array.isArray(scene.data) &&
+    'request' in scene.data &&
+    scene.data.request &&
+    typeof scene.data.request === 'object' &&
+    !Array.isArray(scene.data.request)
+  ) {
+    return scene.data.request as Record<string, unknown>;
+  }
+  if (scene.tool === 'list_events' && scene.tab.startsWith('cal:')) {
+    return { calendar_id: scene.tab.slice(4) };
+  }
+  if (scene.tool === 'read_sheet' && scene.tab.startsWith('sheet:')) {
+    return { sheet_id: scene.tab.slice(6) };
+  }
+  if (scene.tool === 'list_calendars') {
+    return {};
+  }
+  return scene.query !== undefined ? { query: scene.query } : {};
+}
+
 function sceneToToolInvocation(
   scene: Scene,
 ): { name: string; args: Record<string, unknown>; result: string } | null {
@@ -80,9 +107,11 @@ function sceneToToolInvocation(
       const isPage = /^page:(\d+)$/.exec(scene.query);
       const name = isPage || !scene.query ? 'list_inbox' : 'search_inbox';
       const args: Record<string, unknown> =
-        name === 'list_inbox'
-          ? { page: isPage ? Number(isPage[1]) : 1 }
-          : { query: scene.query };
+        scene.toolArgs && typeof scene.toolArgs === 'object'
+          ? (scene.toolArgs as Record<string, unknown>)
+          : name === 'list_inbox'
+            ? { page: isPage ? Number(isPage[1]) : 1 }
+            : { query: scene.query };
       const result = scene.error
         ? `Error: ${scene.error}`
         : JSON.stringify({
@@ -98,7 +127,11 @@ function sceneToToolInvocation(
         : scene.email
           ? JSON.stringify(scene.email)
           : `Email ${scene.emailId}`;
-      return { name: 'read_email', args: { email_id: scene.emailId }, result };
+      const args =
+        scene.toolArgs && typeof scene.toolArgs === 'object'
+          ? (scene.toolArgs as Record<string, unknown>)
+          : { email_id: scene.emailId };
+      return { name: 'read_email', args, result };
     }
     case 'party': {
       const result = scene.error
@@ -106,9 +139,13 @@ function sceneToToolInvocation(
         : typeof scene.reply === 'string'
           ? scene.reply
           : JSON.stringify(scene.reply);
+      const args =
+        scene.toolArgs && typeof scene.toolArgs === 'object'
+          ? (scene.toolArgs as Record<string, unknown>)
+          : { to: [scene.partyId], message: scene.outgoing };
       return {
         name: scene.tool || 'send_email',
-        args: { to: [scene.partyId], message: scene.outgoing },
+        args,
         result,
       };
     }
@@ -120,28 +157,40 @@ function sceneToToolInvocation(
           : JSON.stringify(scene.data);
       return {
         name: scene.tool,
-        args: scene.query !== undefined ? { query: scene.query } : { tab: scene.tab },
+        args: extractPageArgs(scene),
         result,
       };
     }
     case 'approval': {
+      const args =
+        scene.toolArgs && typeof scene.toolArgs === 'object'
+          ? (scene.toolArgs as Record<string, unknown>)
+          : { summary: scene.ask };
       return {
         name: 'request_client_approval',
-        args: { summary: scene.ask },
+        args,
         result: scene.error ? `Error: ${scene.error}` : scene.result,
       };
     }
     case 'end_day': {
+      const args =
+        scene.toolArgs && typeof scene.toolArgs === 'object'
+          ? (scene.toolArgs as Record<string, unknown>)
+          : { note: scene.note };
       return {
         name: 'end_workday',
-        args: { note: scene.note },
+        args,
         result: scene.error ? `Error: ${scene.error}` : scene.result,
       };
     }
     case 'hand_off': {
+      const args =
+        scene.toolArgs && typeof scene.toolArgs === 'object'
+          ? (scene.toolArgs as Record<string, unknown>)
+          : { summary: scene.summary };
       return {
         name: 'hand_off_to_human',
-        args: { summary: scene.summary },
+        args,
         result: scene.error ? `Error: ${scene.error}` : 'Handed off to human coordinator.',
       };
     }

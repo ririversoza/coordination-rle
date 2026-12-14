@@ -1,7 +1,7 @@
-import type { CoordinationTask } from '@/lib/rle/coordination/types';
-import type { Verdict } from '@/lib/rle/core/types';
-import type { Names } from '@/lib/replay/names';
-import type { Scene } from '@/lib/replay/scenes';
+import type { CoordinationTask } from '../lib/rle/coordination/types';
+import type { Verdict } from '../lib/rle/core/types';
+import type { Names } from '../lib/replay/names';
+import type { Scene } from '../lib/replay/scenes';
 
 export type TaskSplit = 'hand_written' | 'released_five_track' | 'released_adversarial';
 
@@ -184,6 +184,10 @@ export interface PairedComparison {
   ci95High: number;
   /** Exact two-sided paired sign-flip permutation p-value. */
   pTwoSided: number;
+  /** Holm-Bonferroni adjusted two-sided p-value across the family of comparisons (when m > 1). */
+  pHolmAdjusted?: number;
+  /** Number of pairwise comparisons in the family for Holm-Bonferroni adjustment. */
+  comparisonFamilySize?: number;
   pMethod: string;
   resamples: number;
   bootstrapSeed: number;
@@ -210,6 +214,8 @@ export interface ReferenceBenchmarkData {
   releasedAdversarialCount: number;
   /** Strictly unpublished private holdout 5-track tasks (88). */
   privateHoldoutCount: number;
+  /** SHA-256 cryptographic commitment over the released split manifest (for blind-eval provenance). */
+  releasedManifestSha256?: string;
   /** Total published interactive replays (144 5-track + 40 adversarial = 184). */
   publishedReplayCount: number;
   leaderboard: LeaderboardEntry[];

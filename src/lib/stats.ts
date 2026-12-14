@@ -236,3 +236,21 @@ export function pairedTaskBootstrapDiff(
     bootstrapSeed: seed,
   };
 }
+
+/**
+ * Step-down Holm-Bonferroni family-wise error rate adjustment for a family of m p-values.
+ * Preserves input order, enforcing monotonicity across sorted hypotheses and clamping to [0, 1].
+ */
+export function holmBonferroniAdjust(pValues: readonly number[]): number[] {
+  const m = pValues.length;
+  if (m === 0) return [];
+  const indexed = pValues.map((p, idx) => ({ p, idx })).sort((a, b) => a.p - b.p);
+  const adjusted = new Array<number>(m);
+  let runningMax = 0;
+  for (let rank = 0; rank < m; rank += 1) {
+    const raw = indexed[rank]!.p * (m - rank);
+    runningMax = Math.min(1, Math.max(runningMax, raw));
+    adjusted[indexed[rank]!.idx] = runningMax;
+  }
+  return adjusted;
+}

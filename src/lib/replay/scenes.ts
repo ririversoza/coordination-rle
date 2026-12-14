@@ -1,7 +1,7 @@
 // Converts a Coordination RLE episode's multi-day agent transcript into pure, serializable
 // replay scenes for the animated virtual desktop.
 
-import type { Block, Message, ToolUseBlock } from '@/lib/rle/core/types';
+import type { Block, Message, ToolUseBlock } from '../rle/core/types';
 import type { Names } from './names';
 
 const INVALID_CALL = 'invalid_tool_call';
@@ -16,6 +16,8 @@ export type ApprovalOutcome = 'approved' | 'declined' | 'waiting' | 'failed';
 type Base = {
   aside?: string;
   error?: string;
+  /** Exact raw tool arguments passed by the model (for lossless RL export & deterministic rescoring). */
+  toolArgs?: Record<string, Json>;
 };
 
 export type Scene = Base &
@@ -288,7 +290,8 @@ function callScene(use: ToolUseBlock, result: string, names: Map<string, string>
     return { kind: 'other', tool, args: args as Json, result };
   })();
 
-  return error ? { ...scene, error } : scene;
+  const withArgs: Scene = { ...scene, toolArgs: args as Record<string, Json> };
+  return error ? { ...withArgs, error } : withArgs;
 }
 
 const textOf = (blocks: readonly Block[]): string =>

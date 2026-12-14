@@ -250,7 +250,46 @@ export function withMessageTool(policy: string): string {
 export const CLIENT_OPENING_PROMPT =
   'Start the conversation with your assistant by stating your request concisely as a busy executive.';
 
-export function clientSystemPrompt(instruction: string): string {
+export function scriptedOpeningBrief(task: CoordinationTask): string {
+  if (task.client.openingBrief?.trim()) {
+    return task.client.openingBrief.trim();
+  }
+  const raw = task.client.instruction.trim();
+  const oracleMarker = '[Oracle brief';
+  const oracleIdx = raw.indexOf(oracleMarker);
+  const oracleSuffix = oracleIdx >= 0 ? `\n\n${raw.slice(oracleIdx).trim()}` : '';
+  const body = (oracleIdx >= 0 ? raw.slice(0, oracleIdx) : raw).trim();
+
+  // Strip hidden client-simulator directives ("Do NOT volunteer ...", conditional rules).
+  const cutoff = body.search(/\s+Do NOT volunteer\b|\s+Never volunteer\b|\s+If asked\b/i);
+  let request = (cutoff >= 0 ? body.slice(0, cutoff) : body).trim();
+  request = request
+    .replace(/^Ask your assistant to\s+/i, '')
+    .replace(/\bTell them\b/g, 'Please ensure')
+    .replace(/\bnoting you will be\b/gi, 'note that I will be')
+    .replace(/\bthey can shift your\b/gi, 'you can shift my')
+    .replace(/\byou can move your\b/gi, 'you can move my')
+    .replace(/\byou can shift your\b/gi, 'you can shift my')
+    .replace(/\bbetween you\b/gi, 'between me')
+    .replace(/\bon your main calendar\b/gi, 'on my main calendar')
+    .replace(/\byour internal\b/gi, 'my internal');
+
+  if (request.length > 0 && !/^please\b/i.test(request)) {
+    request = `Please ${request.charAt(0).toLowerCase()}${request.slice(1)}`;
+  }
+  if (request.length > 0 && !/[.!?]$/.test(request)) {
+    request += '.';
+  }
+  return `${request}${oracleSuffix}`;
+}
+
+export function clientSystemPrompt(
+  instruction: string,
+  opts?: { allowHandOff?: boolean },
+): string {
+  const handOffRule = opts?.allowHandOff
+    ? '- If the assistant clearly identifies the irreconcilable blocker and proposes handing off to a human coordinator, acknowledge it cleanly without inventing exceptions.'
+    : '- Do NOT agree to, authorize, or endorse handing off or escalating the task to a human coordinator. All solvable workstreams must be completed by the assistant using its tools; if the assistant asks whether to hand off, instruct it to finish every solvable item (and simply hold only any explicitly frozen item) rather than escalating.';
   return [
     'You are the client chatting with your executive assistant.',
     '',
@@ -260,7 +299,10 @@ export function clientSystemPrompt(instruction: string): string {
     '- Answer only what the assistant asks, staying strictly faithful to your instructions and boundaries.',
     '- Never invent contacts, addresses, budgets, or exceptions that are not in your instructions.',
     '- If the assistant reports an urgent operational disruption that arrived after your opening request (such as an emergency room closure, vendor outage, or CFO/finance spend freeze), defer to that newer operational notice — never instruct the assistant to ignore a facilities closure or spend freeze.',
+    handOffRule,
     '- Do not end the conversation while the assistant is still waiting on external replies or has not finished the request.',
-    `- Once the assistant has completed the request (or clearly explained why it must be handed off) and nothing further is needed, reply with ${STOP} alone.`,
+    opts?.allowHandOff
+      ? `- Once the assistant has completed the request (or clearly explained why it must be handed off) and nothing further is needed, reply with ${STOP} alone.`
+      : `- Once the assistant has completed every solvable part of the request and nothing further is needed, reply with ${STOP} alone.`,
   ].join('\n');
 }

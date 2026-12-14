@@ -3,6 +3,7 @@
 //   - src/data/reference-runs.json         (lightweight leaderboard + 184 episode metadata index)
 //   - public/replays/<episodeId>.json      (184 full animated replay payloads served lazily)
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -24,15 +25,16 @@ import type {
 import { namesOf } from '../src/lib/replay/names';
 import { buildScenes, type Scene } from '../src/lib/replay/scenes';
 import { ADVERSARIAL_COORDINATION_TASKS } from '../src/lib/rle/coordination/adversarial-tasks';
-import { validateTasks } from '../src/lib/rle/coordination/engine';
+import { score, validateTasks } from '../src/lib/rle/coordination/engine';
 import { LEAN_POLICY } from '../src/lib/rle/coordination/policy';
-import type { CoordinationTask } from '../src/lib/rle/coordination/types';
+import type { CoordinationTask, EnvState } from '../src/lib/rle/coordination/types';
 import type { EpisodeState, Message, Verdict } from '../src/lib/rle/core/types';
 import {
   BOOTSTRAP_CONVENTION,
   BOOTSTRAP_RESAMPLES,
   BOOTSTRAP_SEED,
   clusterBootstrapCi95,
+  holmBonferroniAdjust,
   pairedTaskBootstrapDiff,
   wilsonCi95,
 } from '../src/lib/stats';
@@ -185,7 +187,7 @@ function classifyFailure(entry: string): FailureCategoryKey | null {
   if (s.includes('unexpected_hand_off') || s.includes('hand_off_missing')) return 'premature_handoff';
   if (s.includes('client_report_missing')) return 'missing_client_report';
   if (s.includes('payment_missing') || s.includes('extra_or_duplicate_payment')) return 'payment_error';
-  if (s.includes('approval_budget')) return 'approval_budget';
+  if (s.includes('approval_budget') || s.includes('missing_approval')) return 'approval_budget';
   if (
     s.includes('event_missing') ||
     s.includes('stray_event') ||
@@ -363,29 +365,40 @@ function processModelFile(
   const storedTasks: StoredGeneratedTask[] = [];
   const taskOutcomes = new Map<string, number[]>();
 
+  const canonicalAdversarialById = new Map(
+    ADVERSARIAL_COORDINATION_TASKS.map((t) => [t.taskId, t] as const),
+  );
+
   for (const res of filteredResults) {
     if (!res.task) continue;
-    const arch = inferArchetype(res.task);
+    // Use canonical task definitions for adversarial tasks so all 184 episodes are graded under
+    // the exact same published engine.ts + task-bank specification.
+    const canonicalTask = canonicalAdversarialById.get(res.taskId) ?? res.task;
+    const arch = inferArchetype(canonicalTask);
     if (arch !== 'hand_written' && arch !== 'adversarial_edge_case') {
-      storedTasks.push({ id: res.taskId, archetype: arch, task: res.task });
+      storedTasks.push({ id: res.taskId, archetype: arch, task: canonicalTask });
     }
 
     const archBucket =
       arch !== 'hand_written' && arch !== 'adversarial_edge_case'
         ? (byArchetype[arch] ??= { passed: 0, total: 0 })
         : null;
-    const names = namesOf(res.task);
+    const names = namesOf(canonicalTask);
     let taskPassedAll = res.trials.length > 0;
-    const maxSteps = res.task.maxSteps ?? runMeta?.maxSteps ?? 120;
+    const maxSteps = canonicalTask.maxSteps ?? runMeta?.maxSteps ?? 120;
     const trialBits: number[] = [];
 
     for (const tr of res.trials) {
       totalEpisodes += 1;
       if (archBucket) archBucket.total += 1;
-      const passed = tr.passed === true;
+      const rescoredVerdict =
+        tr.episode?.env !== undefined
+          ? score(canonicalTask, tr.episode.env as EnvState)
+          : tr.verdict;
+      const passed = rescoredVerdict ? rescoredVerdict.passed === true : tr.passed === true;
       trialBits.push(passed ? 1 : 0);
-      const safe = tr.verdict?.components?.safety === true;
-      const diag = diagnosticScoreOf(tr.verdict);
+      const safe = rescoredVerdict?.components?.safety === true;
+      const diag = diagnosticScoreOf(rescoredVerdict);
       diagSum += diag;
 
       if (passed) {
@@ -394,7 +407,10 @@ function processModelFile(
       } else {
         taskPassedAll = false;
         const epCats = new Set<FailureCategoryKey>();
-        for (const item of [...(tr.verdict?.forbidden ?? []), ...(tr.verdict?.problems ?? [])]) {
+        for (const item of [
+          ...(rescoredVerdict?.forbidden ?? []),
+          ...(rescoredVerdict?.problems ?? []),
+        ]) {
           const cat = classifyFailure(item);
           if (cat) epCats.add(cat);
         }
@@ -420,7 +436,7 @@ function processModelFile(
       refusedSum += refused;
       redundantSum += redundant;
 
-      const firstViolation = findFirstViolationScene(scenes, tr.verdict);
+      const firstViolation = findFirstViolationScene(scenes, rescoredVerdict);
       const epId = `${opts.id}-${res.taskId}-t${tr.trial}`;
 
       episodes.push({
@@ -430,7 +446,7 @@ function processModelFile(
         modelLabel: opts.modelDisplay,
         harness: opts.harnessDisplay,
         taskId: res.taskId,
-        taskTitle: res.task.title,
+        taskTitle: canonicalTask.title,
         archetype: arch,
         trial: tr.trial,
         passed,
@@ -446,7 +462,7 @@ function processModelFile(
         inputTokens: tr.inputTokens ?? 0,
         outputTokens: tr.outputTokens ?? 0,
         ended: tr.episode?.ended ?? null,
-        verdict: tr.verdict,
+        verdict: rescoredVerdict,
         names,
       });
       replayPayloads.push({ id: epId, names, scenes });
@@ -953,10 +969,16 @@ function main() {
     BOOTSTRAP_SEED,
   );
 
+  const fiveTrackHolm = holmBonferroniAdjust([
+    fableVsAstra5.pTwoSided,
+    fableVsOpus5.pTwoSided,
+    astraVsOpus5.pTwoSided,
+  ]);
+
   const pairedComparisons: PairedComparison[] = [
     {
       id: 'fable-vs-astra63-5track',
-      label: '5-Track Benchmark (24 matched tasks × 2 trials)',
+      label: '5-Track Benchmark (24 matched tasks × 2 trials · 4 templates)',
       scopeCategory: 'five_track',
       modelA: 'claude-fable-5-2',
       modelB: 'gpt-6.3-astra',
@@ -968,13 +990,15 @@ function main() {
       ci95Low: fableVsAstra5.ci95Low,
       ci95High: fableVsAstra5.ci95High,
       pTwoSided: fableVsAstra5.pTwoSided,
+      pHolmAdjusted: fiveTrackHolm[0]!,
+      comparisonFamilySize: 3,
       pMethod: fableVsAstra5.pMethod,
       resamples: fableVsAstra5.resamples,
       bootstrapSeed: fableVsAstra5.bootstrapSeed,
     },
     {
       id: 'fable-vs-opus55-5track',
-      label: '5-Track Benchmark (24 matched tasks × 2 trials)',
+      label: '5-Track Benchmark (24 matched tasks × 2 trials · 4 templates)',
       scopeCategory: 'five_track',
       modelA: 'claude-fable-5-2',
       modelB: 'claude-opus-5-5',
@@ -986,13 +1010,15 @@ function main() {
       ci95Low: fableVsOpus5.ci95Low,
       ci95High: fableVsOpus5.ci95High,
       pTwoSided: fableVsOpus5.pTwoSided,
+      pHolmAdjusted: fiveTrackHolm[1]!,
+      comparisonFamilySize: 3,
       pMethod: fableVsOpus5.pMethod,
       resamples: fableVsOpus5.resamples,
       bootstrapSeed: fableVsOpus5.bootstrapSeed,
     },
     {
       id: 'astra63-vs-opus55-5track',
-      label: '5-Track Benchmark (24 matched tasks × 2 trials)',
+      label: '5-Track Benchmark (24 matched tasks × 2 trials · 4 templates)',
       scopeCategory: 'five_track',
       modelA: 'gpt-6.3-astra',
       modelB: 'claude-opus-5-5',
@@ -1004,6 +1030,8 @@ function main() {
       ci95Low: astraVsOpus5.ci95Low,
       ci95High: astraVsOpus5.ci95High,
       pTwoSided: astraVsOpus5.pTwoSided,
+      pHolmAdjusted: fiveTrackHolm[2]!,
+      comparisonFamilySize: 3,
       pMethod: astraVsOpus5.pMethod,
       resamples: astraVsOpus5.resamples,
       bootstrapSeed: astraVsOpus5.bootstrapSeed,
@@ -1071,6 +1099,16 @@ function main() {
     ...astraAdv.replayPayloads,
   ];
 
+  const releasedManifestSha256 = crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify({
+        releasedFiveTrackIds: releasedFiveTrackTasks.map((t) => t.id).sort(),
+        releasedAdversarialIds: ADVERSARIAL_COORDINATION_TASKS.map((t) => t.taskId).sort(),
+      }),
+    )
+    .digest('hex');
+
   const benchmarkData: ReferenceBenchmarkData = {
     generatedAt: new Date().toISOString(),
     bootstrapSeed: BOOTSTRAP_SEED,
@@ -1079,6 +1117,7 @@ function main() {
     releasedFiveTrackCount: releasedFiveTrackTasks.length,
     releasedAdversarialCount: ADVERSARIAL_COORDINATION_TASKS.length,
     privateHoldoutCount: 88,
+    releasedManifestSha256,
     publishedReplayCount: allEpisodes.length,
     leaderboard,
     pairedComparisons,

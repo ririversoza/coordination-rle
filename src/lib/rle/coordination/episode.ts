@@ -19,6 +19,7 @@ import {
   END_DAY,
   TERMINATE_TOOLS,
   clientSystemPrompt,
+  scriptedOpeningBrief,
   toolsFor,
 } from './policy';
 import type { CoordinationTask, EnvState } from './types';
@@ -32,8 +33,12 @@ export const COORDINATION_RULES: core.EpisodeRules<CoordinationTask, EnvState> =
   approvalTool: APPROVAL,
   approvalNote,
   agentSystem,
-  clientSystem: (task) => clientSystemPrompt(task.client.instruction),
+  clientSystem: (task) =>
+    clientSystemPrompt(task.client.instruction, {
+      allowHandOff: task.expectations.expectHandOff === true,
+    }),
   clientOpening: CLIENT_OPENING_PROMPT,
+  scriptedOpening: scriptedOpeningBrief,
   initialEnv,
   step,
   recordClientReply,

@@ -35,6 +35,14 @@ export function SiteNav() {
               </Link>
             );
           })}
+          <a
+            href="https://github.com/ririversoza/coordination-rle"
+            target="_blank"
+            rel="noreferrer"
+            className="nav-link"
+          >
+            GitHub ↗
+          </a>
         </nav>
       </div>
     </header>

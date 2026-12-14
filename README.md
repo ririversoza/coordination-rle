@@ -1,29 +1,47 @@
-# Coordination RLE — Standalone Research Portal & BYOK Benchmark
+# Coordination RLE — Multi-Party Executive Coordination Benchmark
 
-A completely standalone Next.js web application for the **Multi-Party Coordination RLE** benchmark:
+**Magic Labs Research** · Live portal: [coordination-rle.vercel.app](https://coordination-rle.vercel.app)
 
-- **Technical Guide (`/`)** — Third-party researcher specification of the 15–16 tool action space, correspondent state machine, 5-track 2-hop calendar domino cascade, deterministic grading gates, and Magic-grounded zero-PII benchmark design.
-- **Results & Animated Replays (`/results`)** — Verified frontier model leaderboard, per-archetype heatmap, and an interactive animated virtual-desktop episode replay (Inbox, Multi-Calendar, Budget Sheets, Payments, Client Chat & Approvals, Correspondents Threads, and Multi-Day Transitions) with deterministic verdict inspection.
-- **Public Task Bank (`/tasks`)** — Searchable explorer of all 22 Core Coordination tasks + 12 public 5-track Magic-grounded tasks (with 60 held-out tasks retained offline against contamination).
-- **BYOK Live Benchmark Runner (`/benchmark`)** — Bring Your Own API Key runner supporting **Anthropic** (with ephemeral prompt caching), **OpenAI**, **OpenRouter**, **Together AI**, **Fireworks AI**, and **Custom / Local vLLM / Ollama** endpoints via a zero-storage stateless SSE streaming proxy, with direct JSON & RL JSONL exports.
-- **RL Training & Dataset Export (`/training`)** — Post-training playbook (rejection-sampled SFT, ordering-focused DPO/KTO, and online GRPO/RLOO over the deterministic verifier) plus one-click `.jsonl` exports (`GET /api/export/rl?format=sft|rl|dpo`) from recorded benchmark trajectories.
+An open, deterministically graded benchmark and reinforcement learning environment evaluating whether AI agents can coordinate an executive's week across email, calendars, vendor payments, approvals, and back-office trackers over multiple simulated working days.
 
-## Local Development
+## Independent Verification (`npm run rescore`)
+
+Clone this repository to audit the complete TypeScript world engine (`src/lib/rle/coordination/engine.ts`), deterministic grader (`score()`), released task definitions (`src/data/public-generated-tasks.json`, `src/lib/rle/coordination/adversarial-tasks.ts`), and all **184 published episode replays** (`public/replays/*.json`):
 
 ```bash
-pnpm install
-pnpm dev
-# Opens on http://localhost:3100
+npm install
+npm run rescore
 ```
 
-## Verification
+`npm run rescore` runs three independent checks with zero external API calls:
+1. **Gold-action self-verification** across all 24 Released 5-Track + 10 Released Adversarial tasks (every gold script replays through `step()` and must score `1.0`).
+2. **End-to-end deterministic trace replay** of every tool call across all **184/184 published episodes** starting from `initialEnv(task)` through `step()` and `score()`, asserting exact match against every published verdict in `src/data/reference-runs.json`.
+3. **Lossless RL export audit** verifying all exported tool calls carry exact structured arguments (zero placeholder `{"tab": ...}` payloads).
+
+## Benchmark Splits
+
+| Split | Tasks | Status |
+|---|---:|---|
+| Public Core | 22 | Public (`src/lib/rle/coordination/tasks.ts`) |
+| Released 5-Track | 24 (6 × 4 templates) | Evaluated blind Dec 14, 2026, then released (`src/data/public-generated-tasks.json`) |
+| Released Adversarial | 10 | Evaluated blind Dec 14, 2026, then released (`src/lib/rle/coordination/adversarial-tasks.ts`) |
+| Private Holdout | 88 | Strictly offline (unpublished) |
+
+## Application Routes
+
+- **Technical Guide (`/`)** — Full specification of the 15–16 tool action space, correspondent state machine, 5-track mapping, deterministic reward invariants, statistical methodology (task-clustered bootstrap, Wilson score `pass^2`, Holm-Bonferroni exact paired sign-flip permutation), and `npm run rescore` reproducibility guide.
+- **Results & Replays (`/results`)** — Matched 3-model 5-track leaderboard (144 episodes) + 2-model adversarial suite (40 episodes) + side-by-side comparison across all 34 shared tasks + interactive animated desktop replays.
+- **Task Bank (`/tasks`)** — Searchable explorer of all 56 inspectable tasks (22 Core + 24 Released 5-Track + 10 Released Adversarial).
+- **Run Your Model (`/benchmark`)** — BYOK runner supporting Anthropic, OpenAI, OpenRouter, Together, Fireworks, and local vLLM/Ollama servers via a stateless HTTPS proxy (`/api/byok/*`, keys held in browser memory only and never logged or stored).
+- **RL Training (`/training`)** — Lossless ChatML `.jsonl` dataset export (`GET /api/export/rl?format=sft|rl|dpo`) and SFT / DPO / GRPO post-training recipe.
+
+## Local Development & Tests
 
 ```bash
-pnpm typecheck
-pnpm test
-pnpm build
+npm install
+npm run typecheck
+npm test
+npm run rescore
+npm run build
+npm run dev   # http://localhost:3100
 ```
-
-## Deployment
-
-Deploy this directory directly as an independent Next.js app (Vercel, Railway, Fly.io, or Docker) on its own domain. No database, authentication provider, or server-side LLM API keys are required.

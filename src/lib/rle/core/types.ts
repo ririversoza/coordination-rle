@@ -52,7 +52,7 @@ export type BaseTask = {
   taskId: string;
   title: string;
   axis: string;
-  client: { persona: string; instruction: string };
+  client: { persona: string; instruction: string; openingBrief?: string };
   goldActions: Action[];
 };
 
