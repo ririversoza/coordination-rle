@@ -1,0 +1,26 @@
+{
+  "name": "coordination-bench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone third-party research portal, animated episode replay, and BYOK benchmark runner for the Multi-Party Coordination RLE.",
+  "scripts": {
+    "dev": "next dev --port 3100",
+    "build": "next build",
+    "start": "next start --port 3100",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next": "16.4.5",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}

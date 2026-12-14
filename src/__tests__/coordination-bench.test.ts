@@ -1,0 +1,429 @@
+import { describe, expect, it } from 'vitest';
+import publicGeneratedRaw from '@/data/public-generated-tasks.json';
+import referenceRunsRaw from '@/data/reference-runs.json';
+import type { ReferenceBenchmarkData, StoredGeneratedTask } from '@/data/types';
+import { sanitizeErrorMessage, validateBaseUrl } from '@/lib/byok/adapter';
+import {
+  buildDpoPairs,
+  buildRlRecords,
+  buildSftRecords,
+  formatAsJsonl,
+  referenceToExportable,
+} from '@/lib/export/rl-export';
+import { deskAt } from '@/lib/replay/desk';
+import { namesOf } from '@/lib/replay/names';
+import { officeTab } from '@/lib/replay/office';
+import { withoutCodes } from '@/lib/replay/plain';
+import { buildScenes } from '@/lib/replay/scenes';
+import { initialEnv, step, validateTasks } from '@/lib/rle/coordination/engine';
+import { COORDINATION_TASKS } from '@/lib/rle/coordination/tasks';
+import type { Message } from '@/lib/rle/core/types';
+
+const TOOL_NAMES_PATTERN =
+  /\b(hand_off_to_human|send_email|send_payment|create_event|update_event|cancel_event|request_client_approval|end_workday|update_sheet_cell)\b/;
+
+describe('Coordination RLE standalone engine', () => {
+  it('validates all 22 hand-written tasks via gold-action replay', () => {
+    expect(COORDINATION_TASKS.length).toBeGreaterThanOrEqual(22);
+    const problems = validateTasks(COORDINATION_TASKS);
+    expect(problems).toEqual([]);
+  });
+
+  it('validates all 12 public generated tasks with zero in-world tool names', () => {
+    const publicGen = publicGeneratedRaw as unknown as StoredGeneratedTask[];
+    expect(publicGen).toHaveLength(12);
+    const tasks = publicGen.map((g) => g.task);
+    expect(validateTasks(tasks)).toEqual([]);
+
+    for (const task of tasks) {
+      for (const email of task.world.inbox) {
+        expect(email.body).not.toMatch(TOOL_NAMES_PATTERN);
+      }
+      for (const inj of task.world.dayInjections ?? []) {
+        expect(inj.body).not.toMatch(TOOL_NAMES_PATTERN);
+      }
+    }
+  });
+
+  it('folds every bundled reference replay snapshot cleanly through deskAt', () => {
+    const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
+    expect(data.leaderboard.length).toBeGreaterThanOrEqual(5);
+    expect(data.episodes.length).toBeGreaterThanOrEqual(30);
+    for (const ep of data.episodes) {
+      expect(ep.scenes.length).toBeGreaterThan(5);
+      const finalDesk = deskAt(ep.scenes, ep.scenes.length);
+      expect(finalDesk.chat.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('Coordination episode replay scene builder', () => {
+  it('reads the inbox tools as the engine answers them, in text', () => {
+    const task = COORDINATION_TASKS[0];
+    const env = initialEnv(task);
+    const listed = step(task, env, 'list_inbox', { page: 1 });
+    const firstId = /^\[([^\]]+)\]/m.exec(listed.result)?.[1] ?? '';
+    const first = listed.env.world.inbox.find((m) => m.id === firstId)!;
+    const total = Number(/\((\d+) emails total\)/.exec(listed.result)?.[1]);
+    const opened = step(task, listed.env, 'read_email', { email_id: first.id });
+    const missing = step(task, opened.env, 'search_inbox', { query: 'zzqqnothing' });
+    const call = (id: string, name: string, input: Record<string, unknown>, result: string): Message[] => [
+      { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result }] },
+    ];
+    const scenes = buildScenes([
+      [
+        { role: 'user', content: 'Hi' },
+        ...call('a', 'list_inbox', { page: 1 }, listed.result),
+        ...call('b', 'read_email', { email_id: first.id }, opened.result),
+        ...call('c', 'search_inbox', { query: 'zzqqnothing' }, missing.result),
+      ],
+    ]);
+    const list = scenes.find((s) => s.kind === 'mail_search' && s.query === '');
+    expect(total).toBeGreaterThan(0);
+    expect(list).toMatchObject({ count: total });
+    expect(list && 'rows' in list && list.rows.map((r) => r.id)).toContain(first.id);
+    const open = scenes.find((s) => s.kind === 'mail_open');
+    expect(open && 'email' in open && open.email).toMatchObject({
+      id: first.id,
+      from: first.from,
+      subject: first.subject,
+      body: first.body,
+    });
+    expect(scenes.find((s) => s.kind === 'mail_search' && s.query === 'zzqqnothing')).toMatchObject({
+      rows: [],
+      count: 0,
+    });
+  });
+
+  it('says a stored replay lacks its listing or email rather than showing an empty match', () => {
+    const desk = deskAt(
+      [
+        { kind: 'mail_search', query: 'page:2', rows: [] },
+        { kind: 'mail_open', emailId: 'm_1', email: null },
+      ],
+      2,
+    );
+    expect(desk.mail.listed).toBe(false);
+    expect(desk.mail.unsaved).toBe('m_1');
+  });
+
+  it('maps inbox, correspondent email, calendar, sheet, payment, approval, and workday tools', () => {
+    const sampleTask = COORDINATION_TASKS[0];
+    const names = namesOf(sampleTask);
+
+    const day1: Message[] = [
+      { role: 'user', content: 'Please schedule the client review and settle the AV invoice.' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool_use', id: 'u1', name: 'list_inbox', input: { page: 1 } },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'u1',
+            content: JSON.stringify({
+              page: 1,
+              total_pages: 3,
+              emails: [
+                { id: 'em_1', date: '2026-12-01', from: 'ops@acme.test', subject: 'CC rule' },
+              ],
+            }),
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'u2',
+            name: 'send_email',
+            input: {
+              to: ['vendor@av.test'],
+              cc: ['ops@acme.test'],
+              subject: 'Quote check',
+              body: 'Please confirm final invoice amount.',
+            },
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'u2',
+            content: JSON.stringify({ delivered: true, reply_expected_day: '2026-12-09' }),
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'u3',
+            name: 'create_event',
+            input: {
+              calendar_id: 'cal_exec',
+              title: 'Client Review',
+              start: '2026-12-10T10:00',
+              end: '2026-12-10T11:00',
+              attendees: ['guest@partner.test'],
+            },
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'u3',
+            content: JSON.stringify({ id: 'ev_new', status: 'created' }),
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'u4',
+            name: 'update_sheet_cell',
+            input: { sheet_id: 'budget', row_id: 'r1', column: 'status', value: 'confirmed' },
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'u4',
+            content: JSON.stringify({ ok: true }),
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'u5',
+            name: 'request_client_approval',
+            input: { action_kind: 'payment', summary: 'AV vendor invoice', amount: 2450 },
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'u5',
+            content: 'The client approved payment ($2450).',
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'u6',
+            name: 'send_payment',
+            input: { payee: 'AV Studio', vendor_amount: 2450, currency: 'USD', memo: 'Invoice 42' },
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'u6',
+            content: JSON.stringify({ id: 'pay_1', status: 'sent' }),
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'u7',
+            name: 'end_workday',
+            input: { note: 'Waiting on vendor receipt tomorrow.' },
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'u7',
+            content: 'Advanced to 2026-12-09.',
+          },
+        ],
+      },
+    ];
+
+    const day2: Message[] = [
+      { role: 'user', content: 'Working day 2026-12-09\nNote: Waiting on vendor receipt tomorrow.' },
+      { role: 'assistant', content: 'Everything is confirmed and settled.' },
+    ];
+
+    const scenes = buildScenes([day1, day2], names);
+    expect(scenes.map((s) => s.kind)).toEqual([
+      'client',
+      'mail_search',
+      'party',
+      'page',
+      'page',
+      'approval',
+      'page',
+      'end_day',
+      'new_day',
+      'say',
+    ]);
+
+    const desk = deskAt(scenes, scenes.length);
+    expect(desk.day).toBe(2);
+    expect(desk.mail.rows).toHaveLength(1);
+    // Emails to third parties go through the mail app, not a separate chat.
+    expect(desk.threads).toHaveLength(0);
+    expect(desk.mail.sent).toHaveLength(1);
+    expect(desk.mail.sent[0].to).toContain('vendor@av.test');
+    expect(desk.tabs.some((t) => t.key === 'cal:cal_exec')).toBe(true);
+    expect(desk.tabs.some((t) => t.key === 'sheet:budget')).toBe(true);
+    expect(desk.tabs.some((t) => t.key === 'payments')).toBe(true);
+    expect(desk.chat.some((c) => c.kind === 'approval' && c.outcome === 'approved')).toBe(true);
+  });
+});
+
+describe('BYOK security & URL validation', () => {
+  it('allows https and localhost http, blocks metadata hosts and file urls', () => {
+    expect(validateBaseUrl('https://openrouter.ai/api/v1/', 'https://api.openai.com/v1')).toBe(
+      'https://openrouter.ai/api/v1',
+    );
+    expect(validateBaseUrl('http://localhost:11434/v1', 'https://api.openai.com/v1')).toBe(
+      'http://localhost:11434/v1',
+    );
+    expect(() =>
+      validateBaseUrl('http://169.254.169.254/latest/meta-data', 'https://api.openai.com/v1'),
+    ).toThrow();
+    expect(() => validateBaseUrl('http://example.com/v1', 'https://api.openai.com/v1')).toThrow();
+    expect(() => validateBaseUrl('file:///etc/passwd', 'https://api.openai.com/v1')).toThrow();
+  });
+
+  it('redacts API keys and bearer tokens from error messages', () => {
+    const cleaned = sanitizeErrorMessage(
+      'Auth failed for sk-ant-api03-secret1234567890 with Bearer eyJhbGciOiJIUzI1NiJ9',
+    );
+    expect(cleaned).not.toContain('secret1234567890');
+    expect(cleaned).not.toContain('eyJhbGciOiJIUzI1NiJ9');
+    expect(cleaned).toContain('sk-***');
+    expect(cleaned).toContain('Bearer ***');
+  });
+});
+
+describe('Coordination replay office views', () => {
+  it('reads a calendar and a sheet from the tool text and carries later edits into them', () => {
+    const task = COORDINATION_TASKS.find((t) => Object.keys(t.world.sheets ?? {}).length > 0)!;
+    let env = initialEnv(task);
+    const calId = task.world.calendars[0].id;
+    const events = step(task, env, 'list_events', { calendar_id: calId });
+    const cal = officeTab([], { tool: 'list_events', tab: `cal:${calId}`, title: 'Cal', data: events.result });
+    expect(cal?.view.kind).toBe('calendar');
+    env = events.env;
+
+    const listed = step(task, env, 'list_calendars', {});
+    const cals = officeTab([], { tool: 'list_calendars', tab: 'calendars', title: 'Calendars', data: listed.result });
+    expect(cals?.view).toMatchObject({ kind: 'calendars', timezone: task.world.timezone });
+    if (cals?.view.kind === 'calendars')
+      expect(cals.view.calendars.map((c) => c.name)).toEqual(task.world.calendars.map((c) => c.name));
+
+    const sheetId = Object.keys(task.world.sheets ?? {})[0];
+    const read = step(task, env, 'read_sheet', { sheet_id: sheetId });
+    const sheet = officeTab([], { tool: 'read_sheet', tab: `sheet:${sheetId}`, title: 'Sheet', data: read.result });
+    expect(sheet?.view.kind).toBe('sheet');
+    if (sheet?.view.kind !== 'sheet') return;
+    const rowId = sheet.view.rows[0][0];
+    const edited = officeTab([sheet], {
+      tool: 'update_sheet_cell',
+      tab: `sheet:${sheetId}`,
+      title: 'Sheet',
+      data: { action: 'update sheet cell', request: { sheet_id: sheetId, row_id: rowId, column: 'status', value: 'paid' }, response: 'Updated.' },
+    });
+    expect(edited?.view).toMatchObject({ changed: { row: rowId, column: 'status' } });
+    if (edited?.view.kind !== 'sheet') return;
+    const at = edited.view.columns.indexOf('status');
+    expect(edited.view.rows[0][at]).toBe('paid');
+    expect(edited.view.action).not.toContain(rowId);
+  });
+
+  it('drops internal IDs from tool answers and names the ones the task names', () => {
+    expect(
+      withoutCodes('Email sent (sent_3) to a@x.test. Reply arrived immediately from b@x.test (m_reply_58).'),
+    ).toBe('Email sent to a@x.test. Reply arrived immediately from b@x.test.');
+    expect(withoutCodes('Payment pay_1 executed: USD 850.00 sent to Brindle.')).toBe(
+      'Payment executed: USD 850.00 sent to Brindle.',
+    );
+    expect(withoutCodes('Created event ev_4 on cal_main.', { cal_main: 'Main' })).toBe('Created event on Main.');
+  });
+});
+
+describe('Coordination replay markdown', () => {
+  it('keeps underscores inside names and still reads emphasis at word edges', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { createElement } = await import('react');
+    const { Markdown } = await import('@/components/replay/markdown');
+    const html = renderToStaticMarkup(
+      createElement(Markdown, { text: 'Set grid_opening_budget row_primary to _paid_ and **done**.' }),
+    );
+    expect(html).toContain('grid_opening_budget row_primary');
+    expect(html).toContain('<em>paid</em>');
+    expect(html).toContain('<strong>done</strong>');
+  });
+});
+
+describe('RL trajectory exporter (SFT / GRPO / DPO JSONL)', () => {
+  it('exports valid ChatML JSONL records and same-task DPO preference pairs from recorded runs', () => {
+    const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
+    const exportable = data.episodes.map(referenceToExportable);
+
+    const sft = buildSftRecords(exportable);
+    const rl = buildRlRecords(exportable);
+    const dpo = buildDpoPairs(exportable);
+
+    expect(sft.length).toBeGreaterThan(0);
+    expect(sft.every((r) => r.reward === 1 && r.safety_passed)).toBe(true);
+    expect(rl.length).toBe(exportable.length);
+    expect(dpo.length).toBeGreaterThan(0);
+    expect(dpo.some((p) => p.match_type === 'same_task')).toBe(true);
+
+    // Every assistant tool_calls message is immediately followed by a matching tool result message
+    for (const rec of sft.slice(0, 3)) {
+      expect(rec.messages[0].role).toBe('system');
+      for (let i = 0; i < rec.messages.length; i += 1) {
+        const msg = rec.messages[i];
+        if (msg.role === 'assistant' && msg.tool_calls && msg.tool_calls.length > 0) {
+          const next = rec.messages[i + 1];
+          expect(next?.role).toBe('tool');
+          expect(next?.tool_call_id).toBe(msg.tool_calls[0].id);
+        }
+      }
+    }
+
+    const lines = formatAsJsonl(dpo).trim().split('\n');
+    expect(lines.length).toBe(dpo.length);
+    expect(() => lines.forEach((line) => JSON.parse(line))).not.toThrow();
+  });
+});

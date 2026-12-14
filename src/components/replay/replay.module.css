@@ -1,0 +1,1259 @@
+/* The replay's simulated desktop keeps its own light palette in both staff themes: it shows a
+   computer screen, not a staff page. Motion only under prefers-reduced-motion: no-preference. */
+
+.replay {
+  --os-ink: #1d2330;
+  --os-dim: #6b7385;
+  --os-line: #dfe3ea;
+  --os-panel: #ffffff;
+  --os-soft: #f4f6f9;
+  --os-accent: #3b6cf6;
+  --os-mine: #3b6cf6;
+  --os-theirs: #eef0f4;
+  --os-warn: #c2410c;
+  --os-ok: #15803d;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  /* The desktop's height follows the replay's width. An aspect-ratio with a min-height instead
+     lets the minimum height widen the desktop past its column. */
+  container-type: inline-size;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  height: max(460px, calc(100cqw * 9.5 / 16));
+  border-radius: 14px;
+  overflow: hidden;
+  color: var(--os-ink);
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.25),
+    0 18px 40px rgb(0 0 0 / 0.35);
+}
+
+.stage :is(h3, h4, strong, dt, dd, th, td, p) {
+  color: inherit;
+}
+
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 18% 22%, #7aa2ff 0, transparent 45%),
+    radial-gradient(circle at 82% 78%, #c29bff 0, transparent 40%),
+    linear-gradient(135deg, #2b3a67, #1b2341);
+}
+
+.window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--os-panel);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.28);
+  z-index: 1;
+}
+
+.focused {
+  z-index: 3;
+  box-shadow:
+    0 0 0 2px var(--os-accent),
+    0 14px 34px rgb(0 0 0 / 0.4);
+}
+
+.browser {
+  left: 1.6%;
+  top: 2.5%;
+  width: 59%;
+  bottom: 54px;
+}
+
+.chat {
+  right: 1.6%;
+  top: 2.5%;
+  width: 36%;
+  height: 49%;
+}
+
+.chatTall {
+  height: auto;
+  bottom: 54px;
+}
+
+.party {
+  right: 1.6%;
+  bottom: 54px;
+  width: 36%;
+  height: 38%;
+}
+
+.titleBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--os-soft);
+  border-bottom: 1px solid var(--os-line);
+  font-weight: 600;
+}
+
+.lights {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.lights i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+
+.lights i:nth-child(2) {
+  background: #febc2e;
+}
+
+.lights i:nth-child(3) {
+  background: #28c840;
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  background: var(--os-soft);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Under their row, so they outrank the staff shell's button[type='button']. */
+.tabs .tab,
+.tabs .tabActive {
+  flex: none;
+  min-height: 0;
+  max-width: 170px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--os-dim);
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: none;
+}
+
+.tabs .tab:hover {
+  background: var(--os-line);
+  color: var(--os-ink);
+}
+
+.tabs .tabActive,
+.tabs .tabActive:hover {
+  background: var(--os-panel);
+  color: var(--os-ink);
+  font-weight: 600;
+}
+
+.tabs button:focus-visible,
+.threads button:focus-visible {
+  outline: 2px solid var(--os-accent);
+  outline-offset: -2px;
+}
+
+.address {
+  margin: 6px 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--os-soft);
+  color: var(--os-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page {
+  flex: 1;
+  overflow: auto;
+  border-top: 1px solid var(--os-line);
+}
+
+.site {
+  padding: 12px 16px;
+}
+
+.site h3 {
+  margin: 8px 0 10px;
+  font-size: 17px;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--os-line);
+  border-radius: 999px;
+  background: var(--os-panel);
+  min-width: 0;
+  flex: 1;
+}
+
+.mail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.mailBar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--os-line);
+}
+
+.mailBrand {
+  font-weight: 700;
+  color: #d93025;
+  font-size: 15px;
+}
+
+/* The list is as tall as its emails, so an opened email sits right under it; a long list stops
+   at 46% and scrolls, leaving the rest to the email. */
+.mailBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mailList {
+  flex: 0 1 auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  min-height: 0;
+}
+
+.mailBody:has(> .email) > .mailList {
+  max-height: 46%;
+}
+
+.mailBody > .email {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* Under the list, so they outrank the staff shell's button[type='button']. */
+.mailList .mailRow,
+.mailList .mailRowOpen {
+  display: grid;
+  grid-template-columns: 30% 1fr auto;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 7px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--os-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--os-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transform: none;
+}
+
+.mailList .mailRow:hover {
+  background: var(--os-soft);
+}
+
+.mailList .mailRowOpen,
+.mailList .mailRowOpen:hover {
+  background: #e8efff;
+}
+
+.mailList button:focus-visible {
+  outline: 2px solid var(--os-accent);
+  outline-offset: -2px;
+}
+
+.mailFrom {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mailSubject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mailDate,
+.dim {
+  color: var(--os-dim);
+}
+
+.empty,
+.note {
+  padding: 14px;
+  color: var(--os-dim);
+}
+
+.email {
+  padding: 12px 16px;
+  overflow: auto;
+  border-top: 1px solid var(--os-line);
+}
+
+.email h4 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Rendered messages: the bubble's pre-wrap would double the markup's own breaks. */
+.markdown {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.markdown > * {
+  margin: 0;
+}
+
+.markdown > * + * {
+  margin-top: 0.55em;
+}
+
+.markdown :is(ol, ul) {
+  padding-left: 1.3em;
+}
+
+.markdown li + li {
+  margin-top: 0.3em;
+}
+
+.markdown code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.07);
+  font: 0.92em ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.bubbles {
+  flex: 1;
+  margin: 0;
+  padding: 10px;
+  list-style: none;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mine,
+.theirs,
+.auto,
+.reply,
+.refused {
+  max-width: 86%;
+  padding: 7px 11px;
+  border-radius: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mine {
+  align-self: flex-end;
+  background: var(--os-mine);
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+
+.theirs,
+.reply {
+  align-self: flex-start;
+  background: var(--os-theirs);
+  border-bottom-left-radius: 4px;
+}
+
+.reply {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.auto {
+  align-self: flex-start;
+  background: transparent;
+  border: 1px dashed var(--os-line);
+  color: var(--os-dim);
+  font-style: italic;
+}
+
+.refused {
+  align-self: flex-start;
+  background: #fdecea;
+  color: var(--os-warn);
+}
+
+.typingDots {
+  align-self: flex-start;
+  color: var(--os-dim);
+  font-style: italic;
+}
+
+.approval {
+  align-self: center;
+  display: grid;
+  gap: 4px;
+  padding: 8px 14px;
+  border: 1px solid var(--os-line);
+  border-radius: 10px;
+  background: var(--os-soft);
+  text-align: center;
+}
+
+.outcome_approved {
+  color: var(--os-ok);
+  font-weight: 600;
+}
+
+.outcome_declined,
+.outcome_failed {
+  color: var(--os-warn);
+  font-weight: 600;
+}
+
+.outcome_waiting {
+  color: var(--os-dim);
+  font-weight: 600;
+}
+
+.composer {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--os-line);
+}
+
+.input {
+  flex: 1;
+  min-height: 32px;
+  max-height: 72px;
+  overflow: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--os-line);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.button {
+  align-self: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--os-soft);
+  border: 1px solid var(--os-line);
+  white-space: nowrap;
+}
+
+.threads {
+  display: flex;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--os-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.threads .thread,
+.threads .threadActive {
+  flex: none;
+  min-height: 0;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--os-soft);
+  box-shadow: none;
+  color: var(--os-ink);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: none;
+}
+
+.threads .thread:hover {
+  background: var(--os-line);
+}
+
+.threads .threadActive,
+.threads .threadActive:hover {
+  background: var(--os-accent);
+  color: #fff;
+}
+
+.notes {
+  position: absolute;
+  left: 38%;
+  bottom: 64px;
+  width: 20%;
+  max-height: 30%;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  background: #fff6a8;
+  color: #4a3f00;
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.3);
+  transform: rotate(-1.5deg);
+  z-index: 4;
+}
+
+.notesBody {
+  overflow: auto;
+  font-family: 'Segoe Print', 'Bradley Hand', cursive;
+}
+
+.notesBody p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 60%;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--os-warn);
+  border-left: 4px solid var(--os-warn);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.3);
+  z-index: 6;
+}
+
+.dialog {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, 70%);
+  max-height: 60%;
+  overflow: auto;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.45);
+  z-index: 7;
+}
+
+.sent {
+  color: var(--os-ok);
+  font-weight: 600;
+}
+
+.dayOverlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 10px;
+  padding: 40px;
+  background: rgb(10 14 30 / 0.82);
+  color: #fff;
+  text-align: center;
+  z-index: 8;
+}
+
+.dayOverlay strong {
+  font-size: 26px;
+}
+
+.dayOverlay pre {
+  max-width: 720px;
+  max-height: 260px;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  opacity: 0.85;
+}
+
+.endBanner {
+  position: absolute;
+  bottom: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgb(10 14 30 / 0.85);
+  color: #fff;
+  z-index: 9;
+}
+
+.taskbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  background: rgb(15 20 38 / 0.72);
+  backdrop-filter: blur(10px);
+  color: #e8ecf5;
+  z-index: 5;
+}
+
+.start {
+  font-size: 18px;
+  margin-right: 6px;
+}
+
+.app,
+.appActive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+}
+
+.appActive {
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 -2px 0 var(--os-accent);
+}
+
+.appLabel {
+  font-size: 12px;
+}
+
+.clock {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.valueRows {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.valueRows > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 32%) 1fr;
+  gap: 10px;
+}
+
+.valueRowsCompact {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.valueRowsCompact > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.valueRows dt,
+.valueRowsCompact dt {
+  color: var(--os-dim);
+}
+
+.valueRowsCompact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.valueLines {
+  margin: 2px 0;
+  padding-left: 16px;
+}
+
+.valueRows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.valueTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.valueTable th,
+.valueTable td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--os-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.valueTable th {
+  color: var(--os-dim);
+  font-weight: 600;
+}
+
+.cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.cursor path {
+  fill: #fff;
+  stroke: #111;
+  stroke-width: 1.2;
+}
+
+.caret {
+  display: inline-block;
+  width: 1px;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: currentColor;
+}
+
+.caption {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+
+.captionStep {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.aside {
+  flex-basis: 100%;
+  font-style: italic;
+  opacity: 0.8;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.controls button {
+  min-width: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border, #555);
+  background: var(--color-surface, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.controls .play {
+  min-width: 80px;
+  font-weight: 600;
+}
+
+.scrubber {
+  flex: 1;
+  min-width: 160px;
+}
+
+.speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cursor {
+    transition: transform 650ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  .clicking::after {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: -6px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--os-accent);
+    animation: replay-click 450ms ease-out forwards;
+  }
+
+  .caret {
+    animation: replay-blink 1s steps(1) infinite;
+  }
+
+  .window,
+  .notes {
+    transition: box-shadow 200ms ease;
+  }
+}
+
+@keyframes replay-click {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+
+  to {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@keyframes replay-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Calendar: days side by side over an hour grid. */
+.calendar {
+  display: grid;
+  gap: 4px;
+}
+
+.calHead {
+  display: grid;
+  grid-template-columns: 44px repeat(var(--days), minmax(0, 1fr));
+  gap: 4px;
+  font-size: 12px;
+}
+
+.calHead strong {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--os-soft);
+  text-align: center;
+}
+
+.calGrid {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px repeat(var(--days), minmax(0, 1fr));
+  gap: 4px;
+}
+
+.calHours {
+  position: relative;
+}
+
+.calHours span {
+  position: absolute;
+  right: 4px;
+  transform: translateY(-50%);
+  font-size: 10.5px;
+  color: var(--os-dim);
+}
+
+.calHours span:first-child {
+  transform: none;
+}
+
+.calDay {
+  position: relative;
+  border-left: 1px solid var(--os-line);
+}
+
+.calDay i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--os-line);
+}
+
+.calEvent {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 6px;
+  overflow: hidden;
+  border-left: 3px solid var(--os-accent);
+  border-radius: 5px;
+  background: #e8efff;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.calEvent strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calEvent span {
+  color: var(--os-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.calChanged {
+  z-index: 1;
+  background: #dcfce7;
+  border-left-color: var(--os-ok);
+  box-shadow: 0 0 0 2px rgb(21 128 61 / 0.35);
+}
+
+.calCancelled {
+  opacity: 0.55;
+  background: var(--os-soft);
+  border-left-color: var(--os-dim);
+}
+
+.calCancelled strong {
+  text-decoration: line-through;
+}
+
+/* Sheet: a spreadsheet grid with lettered columns, numbered rows and a formula bar. */
+.sheet {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.formulaBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--os-line);
+  border-radius: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.formulaBar span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cellRef {
+  min-width: 34px;
+  padding-right: 8px;
+  border-right: 1px solid var(--os-line);
+  font-weight: 600;
+}
+
+.fx {
+  color: var(--os-dim);
+  font-style: italic;
+}
+
+.sheetScroll {
+  overflow: auto;
+  border: 1px solid var(--os-line);
+  border-radius: 6px;
+}
+
+.sheetGrid {
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sheetGrid th,
+.sheetGrid td {
+  padding: 4px 8px;
+  border: 1px solid var(--os-line);
+}
+
+.sheetGrid thead th,
+.sheetGrid tbody th {
+  background: var(--os-soft);
+  color: var(--os-dim);
+  font-weight: 500;
+  text-align: center;
+}
+
+.sheetGrid tbody th {
+  min-width: 28px;
+}
+
+.corner {
+  width: 28px;
+}
+
+.headerRow td {
+  font-weight: 600;
+  background: #f9fafb;
+}
+
+.sheetGrid .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheetGrid .headHot {
+  background: #dcfce7;
+  color: var(--os-ok);
+  font-weight: 700;
+}
+
+.cellChanged {
+  background: #dcfce7;
+  outline: 2px solid var(--os-ok);
+  outline-offset: -2px;
+  font-weight: 600;
+}
+
+.officeToast {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: var(--os-ok);
+  font-size: 12px;
+}
+
+/* Mail folders and the compose window. */
+.folders {
+  display: flex;
+  gap: 4px;
+}
+
+.folders button {
+  min-height: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--os-dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.folders button[aria-pressed='true'] {
+  background: #fde8e4;
+  color: var(--os-ink);
+  font-weight: 600;
+}
+
+.compose {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 78%);
+  max-height: calc(100% - 70px);
+  overflow: hidden;
+  border-radius: 10px 10px 6px 6px;
+  background: var(--os-panel);
+  box-shadow:
+    0 0 0 1px var(--os-line),
+    0 12px 30px rgb(0 0 0 / 0.22);
+}
+
+.compose header {
+  padding: 7px 12px;
+  background: #404756;
+  color: #fff;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compose dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  margin: 0;
+  font-size: 12px;
+}
+
+.compose dt,
+.compose dd {
+  margin: 0;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--os-line);
+}
+
+.compose dt {
+  color: var(--os-dim);
+  padding-right: 0;
+}
+
+.compose dd {
+  overflow-wrap: anywhere;
+}
+
+.composeBody {
+  flex: 1;
+  min-height: 60px;
+  padding: 8px 12px;
+  overflow: auto;
+}
+
+.compose footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--os-line);
+  font-size: 12px;
+}
+
+.composeError {
+  color: var(--os-warn);
+}
+
+.calEventShort {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.calEventShort strong {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* The client's calendars, as a calendar app's list. */
+.calList {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.calTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.calTable th {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--os-line);
+  color: var(--os-dim);
+  font-weight: 500;
+  text-align: left;
+}
+
+.calTable td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--os-line);
+  white-space: nowrap;
+}
+
+.calTable th:first-child,
+.calTable td:first-child {
+  width: 28px;
+  padding-right: 0;
+}
+
+.calRowLink {
+  cursor: pointer;
+}
+
+.calRowLink:hover {
+  background: var(--os-soft);
+}
+
+.calCheck {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--swatch);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.linkButton {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--os-accent);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.linkButton:hover {
+  text-decoration: underline;
+}
+
+/* The note's title is its handle: drag it to move the note off what it covers. */
+.notesHandle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.notesHandle span {
+  opacity: 0.45;
+  font-size: 13px;
+}
+
+.notesDragging {
+  z-index: 6;
+  box-shadow: 0 16px 30px rgb(0 0 0 / 0.35);
+}
+
+.notesDragging .notesHandle {
+  cursor: grabbing;
+}
