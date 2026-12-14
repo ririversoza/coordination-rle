@@ -1,6 +1,6 @@
-// Magic Desk / Multi-Party Coordination RLE (MD-184): pure types, no I/O.
-// Combines Desk's multi-party ordering gates & calendar/email/sheet/payment tools with
-// Tests 8–10's noisy paginated inbox, client-away windows, and multi-day session resets —
+// Multi-Party Coordination RLE: pure types, no I/O.
+// Combines multi-party ordering gates and calendar/email/sheet/payment tools with
+// noisy paginated inboxes, client-away windows, and multi-day session resets —
 // with 100% deterministic correspondents and 100% deterministic scoring (no LLM grader).
 
 import type { Action, BaseTask, Call, Decision, Verdict } from '../core/types';

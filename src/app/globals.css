@@ -5,7 +5,7 @@
 }
 
 :root {
-  /* The client data room's palette: warm neutrals, ink for emphasis, one link blue. */
+  /* Neutral editorial palette: warm neutrals, ink for emphasis, one link blue. */
   --bg: #fbfbf9;
   --surface: #ffffff;
   --surface-subtle: #f4f3ef;
@@ -32,13 +32,13 @@
   /* Replay CSS compatibility tokens */
   --color-surface: #ffffff;
   --color-border: #e2e8f0;
-  /* Sharp edges, as in the data room: no radius past 4px, no shadows. */
+  /* Sharp edges: no radius past 4px, no drop shadows. */
   --radius-sm: 3px;
   --radius-md: 4px;
   --radius-lg: 4px;
   --shadow-sm: none;
   --shadow-md: none;
-  /* IBM Plex, loaded in layout.tsx, as the data room uses. */
+  /* IBM Plex, loaded in layout.tsx. */
   --font-sans: var(--font-plex-sans), system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -653,7 +653,7 @@ pre code {
   }
 }
 
-/* ---- The data room's title block, key numbers and boxes (components/page-header.tsx). ---- */
+/* ---- Page title block, key numbers, and boxes (components/page-header.tsx). ---- */
 
 .title-block {
   display: grid;
@@ -921,8 +921,8 @@ pre code {
   margin-top: 28px;
 }
 
-/* The nav is one row of tabs; on a narrow screen it scrolls sideways under the product name,
-   as the data room's tab strip does, and never wraps a label. */
+/* The nav is one row of tabs; on a narrow screen it scrolls sideways under the product name
+   and never wraps a label. */
 .nav-link {
   white-space: nowrap;
 }

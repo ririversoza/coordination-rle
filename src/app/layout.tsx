@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     'Third-party researcher specification, verified frontier model benchmarks, animated desktop episode replays, and BYOK evaluation harness for the Multi-Party Coordination RLE.',
 };
 
-// The client data room's type: IBM Plex Sans for text, Plex Mono for tags, crumbs and numbers.
+// Typography: IBM Plex Sans for body text, IBM Plex Mono for tags, breadcrumbs, and numbers.
 const plexSans = IBM_Plex_Sans({
   subsets: ['latin'],
   weight: ['400', '500', '600'],

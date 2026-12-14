@@ -1,6 +1,6 @@
-// Eight hand-written multi-party Magic Desk / Coordination tasks (MD-184).
-// Every fixture uses invented `*.test` addresses and models real Magic request shapes +
-// proven Desk & Tests 8–10 frontier failure modes. Every task's `goldActions` is verified
+// Hand-written multi-party Coordination RLE core tasks.
+// Every fixture uses invented `*.test` addresses and models executive assistant coordination
+// workflows and multi-day failure modes. Every task's `goldActions` is verified
 // by `validateTasks` to replay to a deterministic pass.
 
 import type { CoordinationTask } from './types';

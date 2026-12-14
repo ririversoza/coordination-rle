@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 
-// The top of every page, in the client data room's title-block pattern: a mono breadcrumb with
+// The top of every page in a consistent title-block pattern: a mono breadcrumb with
 // at most two actions on its line, the page title (the nav label) with a mono tag, one plain lead
 // sentence saying what the page holds, a short description, the page's key numbers in one
 // bordered strip, and, on long pages, the sections it holds.
