@@ -285,5 +285,7 @@ export type EnvState = {
   heldStops: number;
   expectHandOff: boolean;
   initialEventStarts: Record<string, string>;
+  /** Non-erasable audit of visible double-bookings left unresolved across an end_workday boundary. */
+  workdayOverlaps?: string[];
   oracleMode?: boolean;
 };

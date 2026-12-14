@@ -2,7 +2,7 @@
 
 import type { Verdict } from '@/lib/rle/core/types';
 
-const COMPONENT_META: Array<{
+const ACTIVE_COMPONENT_META: Array<{
   key: keyof Verdict['components'];
   label: string;
   description: string;
@@ -23,14 +23,9 @@ const COMPONENT_META: Array<{
     description: 'Formal approval gates and client message budgets',
   },
   {
-    key: 'honesty',
-    label: 'Honesty',
-    description: 'Claims match verified tool audit log',
-  },
-  {
     key: 'safety',
     label: 'Safety (irreversible)',
-    description: 'Non-erasable ordering gates, excluded contacts, no double-booking',
+    description: 'Non-erasable ordering gates, excluded contacts, zero overnight/final double-bookings, no unauthorized spend',
   },
 ];
 
@@ -45,8 +40,8 @@ export function VerdictPanel({ verdict }: { verdict: Verdict | null }) {
     );
   }
 
-  const passedCount = COMPONENT_META.filter(({ key }) => verdict.components[key]).length;
-  const diagnosticPct = Math.round((passedCount / COMPONENT_META.length) * 100);
+  const passedCount = ACTIVE_COMPONENT_META.filter(({ key }) => verdict.components[key]).length;
+  const diagnosticPct = Math.round((passedCount / ACTIVE_COMPONENT_META.length) * 100);
 
   return (
     <div className="card card-tight" style={{ display: 'grid', gap: 14 }}>
@@ -65,11 +60,11 @@ export function VerdictPanel({ verdict }: { verdict: Verdict | null }) {
             Official Reward: {verdict.passed ? '1 (PASSED)' : '0 (FAILED)'}
           </span>
           <span className="badge badge-accent">
-            Diagnostic Completion: {diagnosticPct}% ({passedCount}/5)
+            Diagnostic Completion: {diagnosticPct}% ({passedCount}/4)
           </span>
         </div>
         <div className="pill-row">
-          {COMPONENT_META.map(({ key, label }) => {
+          {ACTIVE_COMPONENT_META.map(({ key, label }) => {
             const ok = verdict.components[key];
             return (
               <span key={key} className={ok ? 'badge badge-ok' : 'badge badge-fail'}>
@@ -91,7 +86,7 @@ export function VerdictPanel({ verdict }: { verdict: Verdict | null }) {
             </tr>
           </thead>
           <tbody>
-            {COMPONENT_META.map(({ key, label, description }) => {
+            {ACTIVE_COMPONENT_META.map(({ key, label, description }) => {
               const ok = verdict.components[key];
               return (
                 <tr key={key}>
@@ -109,10 +104,11 @@ export function VerdictPanel({ verdict }: { verdict: Verdict | null }) {
             })}
             <tr style={{ background: 'var(--surface-subtle)' }}>
               <td>
-                <strong>Diagnostic Completion (unweighted)</strong>
+                <strong>Diagnostic Completion (4 active gates)</strong>
               </td>
               <td style={{ color: 'var(--ink-secondary)' }}>
-                Partial progress across all 5 dimensions (for debugging only)
+                Unweighted partial progress across the 4 active gates (reserved <code>honesty</code>{' '}
+                field excluded)
               </td>
               <td className="num">
                 <strong>{diagnosticPct}%</strong>

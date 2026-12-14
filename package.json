@@ -9,7 +9,7 @@
     "start": "next start --port 3100",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "rescore": "tsc --strict --module commonjs --moduleResolution node --target ES2022 --esModuleInterop --resolveJsonModule --skipLibCheck --outDir /tmp/coordination-rescore scripts/rescore.ts && node /tmp/coordination-rescore/scripts/rescore.js"
+    "rescore": "node scripts/run-rescore.mjs"
   },
   "dependencies": {
     "next": "16.4.5",

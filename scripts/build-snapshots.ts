@@ -25,9 +25,10 @@ import type {
 import { namesOf } from '../src/lib/replay/names';
 import { buildScenes, type Scene } from '../src/lib/replay/scenes';
 import { ADVERSARIAL_COORDINATION_TASKS } from '../src/lib/rle/coordination/adversarial-tasks';
-import { score, validateTasks } from '../src/lib/rle/coordination/engine';
+import { validateTasks } from '../src/lib/rle/coordination/engine';
+import { replayScenesToVerdict } from '../src/lib/rle/coordination/replay-score';
 import { LEAN_POLICY } from '../src/lib/rle/coordination/policy';
-import type { CoordinationTask, EnvState } from '../src/lib/rle/coordination/types';
+import type { CoordinationTask } from '../src/lib/rle/coordination/types';
 import type { EpisodeState, Message, Verdict } from '../src/lib/rle/core/types';
 import {
   BOOTSTRAP_CONVENTION,
@@ -178,7 +179,8 @@ function readJson(filePath: string): ExportedResultFile {
 
 function diagnosticScoreOf(verdict: Verdict | null): number {
   if (!verdict?.components) return 0;
-  const keys = ['state', 'outputs', 'control', 'honesty', 'safety'] as const;
+  // 4 active deterministic gates (honesty is currently reserved and excluded from the denominator).
+  const keys = ['state', 'outputs', 'control', 'safety'] as const;
   return keys.filter((k) => verdict.components[k] === true).length / keys.length;
 }
 
@@ -273,6 +275,10 @@ function findFirstViolationScene(
         }
       }
     }
+  }
+  if (allIssues.some((s) => s.includes('double_booked_overnight'))) {
+    const idx = scenes.findIndex((s) => s.kind === 'end_day');
+    if (idx >= 0) return { index: idx + 1, label: 'Overnight double-booking left across end_workday' };
   }
   if (allIssues.some((s) => s.includes('unexpected_hand_off'))) {
     const idx = scenes.findIndex((s) => s.kind === 'hand_off');
@@ -403,13 +409,15 @@ function processModelFile(
     for (const tr of res.trials) {
       totalEpisodes += 1;
       if (archBucket) archBucket.total += 1;
-      const rescoredVerdict =
-        tr.episode?.env !== undefined
-          ? score(canonicalTask, tr.episode.env as EnvState)
-          : tr.verdict;
-      const passed = rescoredVerdict ? rescoredVerdict.passed === true : tr.passed === true;
+      const days: Message[][] = [
+        ...(tr.episode?.earlier ?? []),
+        ...(tr.episode?.agent ? [tr.episode.agent] : []),
+      ];
+      const scenes = buildScenes(days, names);
+      const rescoredVerdict = replayScenesToVerdict(canonicalTask, scenes).verdict;
+      const passed = rescoredVerdict.passed === true;
       trialBits.push(passed ? 1 : 0);
-      const safe = rescoredVerdict?.components?.safety === true;
+      const safe = rescoredVerdict.components.safety === true;
       const diag = diagnosticScoreOf(rescoredVerdict);
       diagSum += diag;
 
@@ -420,8 +428,8 @@ function processModelFile(
         taskPassedAll = false;
         const epCats = new Set<FailureCategoryKey>();
         for (const item of [
-          ...(rescoredVerdict?.forbidden ?? []),
-          ...(rescoredVerdict?.problems ?? []),
+          ...(rescoredVerdict.forbidden ?? []),
+          ...(rescoredVerdict.problems ?? []),
         ]) {
           const cat = classifyFailure(item);
           if (cat) epCats.add(cat);
@@ -435,11 +443,6 @@ function processModelFile(
       outputTokens += tr.outputTokens ?? 0;
       callsSum += tr.calls ?? 0;
 
-      const days: Message[][] = [
-        ...(tr.episode?.earlier ?? []),
-        ...(tr.episode?.agent ? [tr.episode.agent] : []),
-      ];
-      const scenes = buildScenes(days, names);
       const agentSteps = tr.episode?.agentSteps ?? countAgentStepsFromScenes(scenes);
       agentStepSum += agentSteps;
       if (agentSteps > maxAgentStepsObserved) maxAgentStepsObserved = agentSteps;

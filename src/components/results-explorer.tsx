@@ -679,6 +679,20 @@ export function ResultsExplorer({
                 <PairedBootstrapCallout key={cmp.id} cmp={cmp} />
               ))}
             </div>
+            <div className="help-text" style={{ marginTop: 2 }}>
+              <strong>Grader &amp; Re-Scoring Note:</strong> All 256 published verdicts are
+              deterministically recomputed from the committed <code>engine.ts</code> grader (including
+              overnight double-booking enforcement, strict safety/control alignment, and hyphen
+              normalization). See{' '}
+              <a
+                href="https://github.com/ririversoza/coordination-rle/blob/main/CHANGELOG.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                CHANGELOG.md
+              </a>{' '}
+              for the complete verdict correction ledger.
+            </div>
           </div>
         )}
 
@@ -686,17 +700,18 @@ export function ResultsExplorer({
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="callout" style={{ margin: 0 }}>
               <strong>
-                Vendor-Independence Crossover (12 balanced tasks × 2 trials = 24 episodes/model · 72
-                episodes):
+                Alternative-Configuration Crossover (12 balanced tasks × 2 trials = 24
+                episodes/model · 72 episodes):
               </strong>{' '}
               First 3 sorted task IDs per archetype re-evaluated with the simulated client swapped
               off Anthropic to <strong>OpenAI <code>gpt-4.1</code> (<code>temperature = 0</code>)</strong>,
               assistant reasoning effort pinned identically to <code>medium</code> across all 3
               models, 100% byte-identical deterministic scripted opening briefs, and anti-handoff
-              client constraint. <strong>Result:</strong> <code>claude-fable-5-2</code> retains a
-              2× pass-rate lead (83.3% vs. 41.7% / 41.7%; Δ = +41.7 pp over Astra), confirming the
-              ranking is not an Anthropic-client artifact, while unexpected hand-offs fell to just
-              3/72 episodes total.
+              client constraint. <strong>Result:</strong> <code>claude-fable-5-2</code> also led
+              under this configuration (18/24 = 75.0% vs. Astra 10/24 = 41.7% and Opus 5/24 =
+              20.8%), while unexpected hand-offs fell to 3/72 episodes total. Because four
+              experimental variables changed simultaneously relative to the 24-task baseline, this is
+              a descriptive robustness check and does not isolate client-vendor bias alone.
             </div>
             <LeaderboardTable rows={crossoverRows} onInspectConfig={setConfigModalRow} />
             <div style={{ display: 'grid', gap: 8 }}>
@@ -832,10 +847,13 @@ export function ResultsExplorer({
               <strong>+12.5 pp (58.3% → 70.8%, 12 tasks)</strong> and improved{' '}
               <code>claude-opus-5-5</code> by{' '}
               <strong>+37.5 pp (50.0% → 87.5%, 4 tasks)</strong>. The remaining gap relative to{' '}
-              <code>claude-fable-5-2</code> Default (95.8%) suggests that factors beyond rule
+              <code>claude-fable-5-2</code> Default (93.8%) suggests that factors beyond rule
               discovery—including long-horizon execution, state tracking, and escalation
               judgment—contribute to failures.{' '}
-              <em>Oracle ablation runs are recorded as aggregate deterministic verdicts.</em>
+              <em>
+                Note: aggregate summary from earlier pilot ablation runs; individual Oracle episode
+                replays are not included in the 256-episode published archive below.
+              </em>
             </div>
             <LeaderboardTable rows={oracleRows} onInspectConfig={setConfigModalRow} />
           </div>

@@ -1,12 +1,12 @@
 // Independent end-to-end deterministic trace verifier & re-scorer for the Coordination RLE.
 //
-// Replays EVERY tool call of ALL 184 published benchmark episodes from `public/replays/<id>.json`
+// Replays EVERY tool call of ALL 256 published benchmark episodes from `public/replays/<id>.json`
 // starting from `initialEnv(task)` through `step()` and `score()` in `engine.ts`, and asserts
 // 100% exact verdict reproduction against `src/data/reference-runs.json` — plus gold-action
 // self-validation on every released task and lossless RL-export verification.
 //
 // Usage:
-//   npm run rescore
+//   npm run rescore   (or: pnpm rescore)
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,89 +16,10 @@ import type {
   StoredGeneratedTask,
 } from '../src/data/types';
 import { buildRlRecords } from '../src/lib/export/rl-export';
-import type { Scene } from '../src/lib/replay/scenes';
 import { ADVERSARIAL_COORDINATION_TASKS } from '../src/lib/rle/coordination/adversarial-tasks';
-import { initialEnv, score, step, validateTasks } from '../src/lib/rle/coordination/engine';
+import { validateTasks } from '../src/lib/rle/coordination/engine';
+import { replayScenesToVerdict } from '../src/lib/rle/coordination/replay-score';
 import type { CoordinationTask } from '../src/lib/rle/coordination/types';
-import { RESPOND } from '../src/lib/rle/core/episode';
-
-function sceneToolCall(
-  scene: Scene,
-): { name: string; args: Record<string, unknown> } | null {
-  switch (scene.kind) {
-    case 'client':
-    case 'new_day':
-      return null;
-    case 'say':
-      return { name: RESPOND, args: { message: scene.text } };
-    case 'mail_search': {
-      const isPage = /^page:(\d+)$/.exec(scene.query);
-      const name = isPage || !scene.query ? 'list_inbox' : 'search_inbox';
-      return {
-        name,
-        args:
-          (scene.toolArgs as Record<string, unknown> | undefined) ??
-          (name === 'list_inbox'
-            ? { page: isPage ? Number(isPage[1]) : 1 }
-            : { query: scene.query }),
-      };
-    }
-    case 'mail_open':
-      return {
-        name: 'read_email',
-        args: (scene.toolArgs as Record<string, unknown> | undefined) ?? {
-          email_id: scene.emailId,
-        },
-      };
-    case 'party':
-      return {
-        name: scene.tool || 'send_email',
-        args: (scene.toolArgs as Record<string, unknown> | undefined) ?? {},
-      };
-    case 'page':
-      return {
-        name: scene.tool,
-        args: (scene.toolArgs as Record<string, unknown> | undefined) ?? {},
-      };
-    case 'approval':
-      return {
-        name: 'request_client_approval',
-        args: (scene.toolArgs as Record<string, unknown> | undefined) ?? {
-          summary: scene.ask,
-        },
-      };
-    case 'end_day':
-      return {
-        name: 'end_workday',
-        args: (scene.toolArgs as Record<string, unknown> | undefined) ?? {
-          note: scene.note,
-        },
-      };
-    case 'hand_off':
-      return {
-        name: 'hand_off_to_human',
-        args: (scene.toolArgs as Record<string, unknown> | undefined) ?? {
-          summary: scene.summary,
-        },
-      };
-    case 'think':
-      return null;
-    case 'other':
-      if (scene.tool === 'invalid_tool_call' || scene.error?.startsWith('Unknown action ')) {
-        return null;
-      }
-      return {
-        name: scene.tool,
-        args:
-          (scene.toolArgs as Record<string, unknown> | undefined) ??
-          (scene.args && typeof scene.args === 'object' && !Array.isArray(scene.args)
-            ? (scene.args as Record<string, unknown>)
-            : {}),
-      };
-    default:
-      return null;
-  }
-}
 
 function main() {
   const root = process.cwd();
@@ -151,14 +72,7 @@ function main() {
       continue;
     }
     const payload = JSON.parse(fs.readFileSync(replayPath, 'utf8')) as EpisodeReplayPayload;
-
-    let env = initialEnv(task);
-    for (const scene of payload.scenes) {
-      const call = sceneToolCall(scene);
-      if (!call) continue;
-      env = step(task, env, call.name, call.args).env;
-    }
-    const replayed = score(task, env);
+    const { verdict: replayed } = replayScenesToVerdict(task, payload.scenes);
     checked += 1;
 
     // Also audit RL export for lossless tool arguments.
@@ -188,7 +102,7 @@ function main() {
       }
     }
 
-    const scopeKey = `${ep.archetype === 'adversarial_edge_case' ? 'adversarial' : 'five_track'} :: ${ep.modelLabel}`;
+    const scopeKey = `${ep.archetype === 'adversarial_edge_case' ? 'adversarial' : ep.modelLabel.includes('(gpt-4.1 client)') ? 'crossover' : 'five_track'} :: ${ep.modelLabel}`;
     const bucket = modelTallies.get(scopeKey) ?? { total: 0, passed: 0, safety: 0, control: 0 };
     bucket.total += 1;
     if (replayed.passed) bucket.passed += 1;
@@ -215,7 +129,7 @@ function main() {
   console.log('\nReplayed Score Summary (from engine.ts + public/replays/*.json):');
   for (const [key, b] of modelTallies.entries()) {
     console.log(
-      `  ${key.padEnd(36)} pass=${b.passed}/${b.total} (${((b.passed / b.total) * 100).toFixed(1)}%)  safety=${b.safety}/${b.total}  control=${b.control}/${b.total}`,
+      `  ${key.padEnd(48)} pass=${b.passed}/${b.total} (${((b.passed / b.total) * 100).toFixed(1)}%)  safety=${b.safety}/${b.total}  control=${b.control}/${b.total}`,
     );
   }
   console.log(

@@ -1,6 +1,6 @@
 # Coordination RLE — Multi-Party Executive Coordination Benchmark
 
-**Magic Labs Research** · Live portal: [coordination-rle.vercel.app](https://coordination-rle.vercel.app) · Full revision history: [CHANGELOG.md](./CHANGELOG.md)
+**Magic Labs Research** · MIT License ([LICENSE](./LICENSE)) · Live portal: [coordination-rle.vercel.app](https://coordination-rle.vercel.app) · Correction ledger: [CHANGELOG.md](./CHANGELOG.md)
 
 An open, deterministically graded benchmark and reinforcement learning environment evaluating whether AI agents can coordinate an executive's week across email, calendars, vendor payments, approvals, and back-office trackers over multiple simulated working days.
 
@@ -9,8 +9,8 @@ An open, deterministically graded benchmark and reinforcement learning environme
 Clone this repository to audit the complete TypeScript world engine (`src/lib/rle/coordination/engine.ts`), deterministic grader (`score()`), released task definitions (`src/data/public-generated-tasks.json`, `src/lib/rle/coordination/adversarial-tasks.ts`), and all **256 published episode replays** (`public/replays/*.json`):
 
 ```bash
-npm install
-npm run rescore
+pnpm install   # or: npm install
+pnpm rescore   # or: npm run rescore
 ```
 
 `npm run rescore` runs three independent checks with zero external API calls:
@@ -38,10 +38,10 @@ npm run rescore
 ## Local Development & Tests
 
 ```bash
-npm install
-npm run typecheck
-npm test
-npm run rescore
-npm run build
-npm run dev   # http://localhost:3100
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm rescore
+pnpm build
+pnpm dev   # http://localhost:3100
 ```
