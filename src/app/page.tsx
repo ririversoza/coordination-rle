@@ -497,8 +497,8 @@ export default function GuidePage() {
               <li>
                 <strong>Gold-action self-verification:</strong> Every task in the Core and 5-Track
                 suites includes a deterministic <code>goldActions</code> script that is replayed
-                through the engine and must score <code>1.0</code> across all five reward gates
-                before admission.
+                through the engine and must score <code>1.0</code> across all four active reward
+                gates before admission.
               </li>
               <li>
                 <strong>Natural-prose world hygiene:</strong> In-world emails never reference
@@ -708,8 +708,9 @@ cd coordination-rle && npm install && npm run rescore`}</code>
                 13/24 <code>pass^2</code>, 46/48 Safety; Δ = +22.9 pp, exact permutation{' '}
                 <code>p = 0.0059</code>, Holm-adjusted <code>p_adj = 0.0059</code>) vs.{' '}
                 <code>claude-opus-5-5</code> at 12/48 (25.0%, 3/24 <code>pass^2</code>, 16/48
-                Safety; vs. Fable <code>p_adj &lt; 0.0001</code>, vs. Astra{' '}
-                <code>p = 0.0008</code>, <code>p_adj = 0.0015</code>). On the 10-task Adversarial
+                Safety; vs. Fable raw <code>p &lt; 0.0001</code>, Holm <code>p_adj &lt; 0.0001</code>,
+                vs. Astra raw <code>p = 0.0008</code>, Holm <code>p_adj = 0.0015</code>). On the
+                10-task Adversarial
                 Suite (20 episodes/model), Fable solved 20/20 (100.0%) vs. Astra 17/20 (85.0%,
                 exact <code>p = 0.5000</code>, descriptive). In the 12-task OpenAI-client crossover
                 (<code>gpt-4.1</code> at <code>temp=0</code>, pinned <code>effort=medium</code>,

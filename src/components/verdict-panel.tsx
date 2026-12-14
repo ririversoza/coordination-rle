@@ -119,7 +119,7 @@ export function VerdictPanel({ verdict }: { verdict: Verdict | null }) {
                 <strong>Official Benchmark Reward</strong>
               </td>
               <td style={{ color: 'var(--ink-secondary)' }}>
-                Strict binary gate (requires 100% across all 5 dimensions)
+                Strict binary gate (requires 100% across all 4 active gates)
               </td>
               <td className="num">
                 <strong style={{ color: verdict.passed ? 'var(--ok)' : 'var(--fail)' }}>
@@ -133,8 +133,8 @@ export function VerdictPanel({ verdict }: { verdict: Verdict | null }) {
 
       {verdict.problems.length === 0 && verdict.forbidden.length === 0 ? (
         <p className="help-text" style={{ margin: 0, color: 'var(--ok)' }}>
-          All end-state, communication, approval, honesty, and ordering/safety invariants passed
-          with zero violations.
+          All end-state, communication, approval, and ordering/safety invariants passed with zero
+          violations.
         </p>
       ) : (
         <div style={{ display: 'grid', gap: 10 }}>
