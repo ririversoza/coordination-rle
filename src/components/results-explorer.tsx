@@ -16,7 +16,6 @@ import type {
   ReferenceEpisodeSnapshot,
 } from '@/data/types';
 import type { Scene } from '@/lib/replay/scenes';
-import { CLIENT_OPENING_PROMPT } from '@/lib/rle/coordination/policy';
 
 const FIVE_TRACK_ARCHETYPES: FiveTrackArchetypeId[] = [
   'sequential_rebudget',
@@ -1240,7 +1239,7 @@ export function ResultsExplorer({
                       <EpisodeReplay
                         key={selected.id}
                         scenes={selectedScenes}
-                        opening={CLIENT_OPENING_PROMPT}
+                        opening={null}
                         ended={
                           selected.ended ? (ENDED_LABELS[selected.ended] ?? selected.ended) : null
                         }
