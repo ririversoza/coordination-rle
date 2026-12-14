@@ -129,7 +129,7 @@ export default function GuidePage() {
     <>
       <PageHeader
         title="Technical Guide"
-        tag="Magic Labs Research · Dec 2026"
+        tag="Riri Versoza · Magic Labs Research · Dec 2026"
         lead="An open, deterministically graded environment that tests whether an AI assistant can run an executive's week: email, calendars, payments and approvals over several working days."
         actions={[
           { href: '/results', label: 'See the results', primary: true },
@@ -146,9 +146,11 @@ export default function GuidePage() {
           },
         ]}
       >
-        Published by <strong>Magic Labs Research</strong> (reference evaluations run December 14,
-        2026). Full engine, deterministic grader, released task specs, and all 256 replays are open
-        source on{' '}
+        Published by <strong>Riri Versoza, Magic Labs Research</strong> (reference evaluations run
+        December 14, 2026; grader frozen at <code>v1.0.0</code>). Full engine, deterministic grader,
+        released task specs,{' '}
+        <a href="/run-provenance.json">sanitized run provenance manifest</a>, and all 256 replays
+        are open source on{' '}
         <a
           href="https://github.com/ririversoza/coordination-rle"
           target="_blank"
@@ -575,7 +577,10 @@ cd coordination-rle && npm install && npm run rescore`}</code>
             {benchmark.releasedManifestSha256 && (
               <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
                 <strong>Released Split Manifest SHA-256 (24 5-Track + 10 Adversarial IDs):</strong>{' '}
-                <code>{benchmark.releasedManifestSha256}</code>
+                <code>{benchmark.releasedManifestSha256}</code> ·{' '}
+                <a href="/run-provenance.json">
+                  Execution Provenance &amp; 256 Replay SHA-256 Checksums (JSON) ↗
+                </a>
               </p>
             )}
             <div className="callout callout-warn">
@@ -704,12 +709,12 @@ cd coordination-rle && npm install && npm run rescore`}</code>
                 <strong>What do the 24-task 5-track, Crossover, and Adversarial results show?</strong>{' '}
                 On the 24 balanced 5-track tasks (6 instantiations × 4 templates; 48
                 episodes/model), <code>claude-fable-5-2</code> solved 45/48 (93.8%, 21/24{' '}
-                <code>pass^2</code>, 46/48 Safety) vs. <code>gpt-6.3-astra</code> at 34/48 (70.8%,
-                13/24 <code>pass^2</code>, 46/48 Safety; Δ = +22.9 pp, exact permutation{' '}
-                <code>p = 0.0059</code>, Holm-adjusted <code>p_adj = 0.0059</code>) vs.{' '}
+                <code>pass^2</code>, 46/48 Safety) vs. <code>gpt-6.3-astra</code> at 30/48 (62.5%,
+                11/24 <code>pass^2</code>, 46/48 Safety; Δ = +31.3 pp, raw{' '}
+                <code>p = 0.0015</code>, Holm <code>p_adj = 0.0029</code>) vs.{' '}
                 <code>claude-opus-5-5</code> at 12/48 (25.0%, 3/24 <code>pass^2</code>, 16/48
                 Safety; vs. Fable raw <code>p &lt; 0.0001</code>, Holm <code>p_adj &lt; 0.0001</code>,
-                vs. Astra raw <code>p = 0.0008</code>, Holm <code>p_adj = 0.0015</code>). On the
+                vs. Astra raw <code>p = 0.0083</code>, Holm <code>p_adj = 0.0083</code>). On the
                 10-task Adversarial
                 Suite (20 episodes/model), Fable solved 20/20 (100.0%) vs. Astra 17/20 (85.0%,
                 exact <code>p = 0.5000</code>, descriptive). In the 12-task OpenAI-client crossover

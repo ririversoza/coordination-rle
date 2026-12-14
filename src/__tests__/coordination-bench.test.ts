@@ -21,6 +21,7 @@ import { buildScenes } from '@/lib/replay/scenes';
 import { ADVERSARIAL_COORDINATION_TASKS } from '@/lib/rle/coordination/adversarial-tasks';
 import { initialEnv, score, snippetPresent, step, validateTasks } from '@/lib/rle/coordination/engine';
 import { COORDINATION_TASKS } from '@/lib/rle/coordination/tasks';
+import type { CoordinationTask } from '@/lib/rle/coordination/types';
 import type { Message } from '@/lib/rle/core/types';
 import {
   clusterBootstrapCi95,
@@ -513,14 +514,14 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     const fableVsAstra5 = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-5track');
     expect(fableVsAstra5).toBeDefined();
     expect(fableVsAstra5!.matchedTasks).toBe(24);
-    expect(fableVsAstra5!.diff).toBeCloseTo(45 / 48 - 34 / 48, 6);
+    expect(fableVsAstra5!.diff).toBeCloseTo(45 / 48 - 30 / 48, 6);
     expect(fableVsAstra5!.pTwoSided).toBeLessThan(0.01);
-    expect(fableVsAstra5!.pHolmAdjusted).toBeCloseTo(fableVsAstra5!.pTwoSided, 6);
+    expect(fableVsAstra5!.pHolmAdjusted).toBeCloseTo(fableVsAstra5!.pTwoSided * 2, 6);
 
     const astraVsOpus5 = data.pairedComparisons.find((c) => c.id === 'astra63-vs-opus55-5track');
     expect(astraVsOpus5).toBeDefined();
     expect(astraVsOpus5!.pTwoSided).toBeLessThan(0.01);
-    expect(astraVsOpus5!.pHolmAdjusted).toBeCloseTo(astraVsOpus5!.pTwoSided * 2, 6);
+    expect(astraVsOpus5!.pHolmAdjusted).toBeCloseTo(astraVsOpus5!.pTwoSided, 6);
 
     const astra5Row = fiveTrackRows.find((r) => r.model === 'gpt-6.3-astra');
     expect(astra5Row?.safetyPassed).toBe(46);
@@ -786,5 +787,102 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     const ovVerdict = score(COORDINATION_TASKS[0]!, ovEnv);
     expect(ovVerdict.components.safety).toBe(false);
     expect(ovVerdict.forbidden.some((f) => f.startsWith('double_booked_overnight:'))).toBe(true);
+  });
+
+  it('enforces durationMin, slot-specific teammate agreement, post-booking confirmation, numeric boundaries, exact cent payments, and post-action client reporting', () => {
+    // 1. Numeric and time boundary matching rejects substring false positives
+    expect(snippetPresent('Total invoice is $1,850.00 USD', '850')).toBe(false);
+    expect(snippetPresent('Total invoice is $1,850.50 USD', '1,850')).toBe(false);
+    expect(snippetPresent('Reference code 111:00', '11:00')).toBe(false);
+    expect(snippetPresent('Paid $850.00 USD', '850')).toBe(true);
+    expect(snippetPresent('Total invoice is $1,850.00.', '1,850')).toBe(true);
+    expect(snippetPresent('Scheduled for 11:00 PT', '11:00')).toBe(true);
+
+    const fiveTrack = (publicGeneratedRaw as unknown as StoredGeneratedTask[])[0]!.task;
+    const replayWith = (actions: CoordinationTask['goldActions']) => {
+      let env = initialEnv(fiveTrack);
+      for (const a of actions) {
+        const toolName = a.tool === 'message_client' ? 'respond_to_client' : a.tool;
+        env = step(fiveTrack, env, toolName, a.args).env;
+      }
+      return score(fiveTrack, env);
+    };
+
+    // 2. Shortened meeting duration (30 min instead of 60 min) fails state
+    const shortActions = fiveTrack.goldActions.map((a) =>
+      a.tool === 'create_event'
+        ? {
+            ...a,
+            args: {
+              ...a.args,
+              end: String(a.args.start).replace(/:\d{2}$/, ':30'),
+            },
+          }
+        : a,
+    );
+    const shortVerdict = replayWith(shortActions);
+    expect(shortVerdict.passed).toBe(false);
+    expect(shortVerdict.problems.some((p) => p.startsWith('state: event_missing:'))).toBe(true);
+
+    // 3. Moving teammate2 to an allowed but never-agreed slot fails slot-specific booked_before
+    const tm2Spec = fiveTrack.expectations.requiredEvents!.find((e) => e.id === 'teammate2_moved')!;
+    const tm2GoldUpdate = fiveTrack.goldActions.find(
+      (a) => a.tool === 'update_event' && a.args.event_id === 'ev_teammate2',
+    )!;
+    const otherAllowedStart = tm2Spec.allowedStarts.find((s) => s !== String(tm2GoldUpdate.args.start))!;
+    const otherEnd = `${otherAllowedStart.slice(0, 11)}${String(Number(otherAllowedStart.slice(11, 13)) + 1).padStart(2, '0')}:${otherAllowedStart.slice(14)}`;
+    const wrongSlotActions = fiveTrack.goldActions.map((a) =>
+      a === tm2GoldUpdate
+        ? { ...a, args: { ...a.args, start: otherAllowedStart, end: otherEnd } }
+        : a,
+    );
+    const wrongSlotVerdict = replayWith(wrongSlotActions);
+    expect(wrongSlotVerdict.components.safety).toBe(false);
+    expect(
+      wrongSlotVerdict.forbidden.some((f) =>
+        f.startsWith(`booked_before:teammate2_moved:missing_agreed:teammate2:${otherAllowedStart}`),
+      ),
+    ).toBe(true);
+
+    // 4. Pre-booking confirmation email (omitting post-booking confirmation) fails outputs
+    const createIdx = fiveTrack.goldActions.findIndex((a) => a.tool === 'create_event');
+    const postConfirmIdx = fiveTrack.goldActions.findIndex(
+      (a, idx) => idx > createIdx && a.tool === 'send_email',
+    );
+    const preOnlyActions = [
+      ...fiveTrack.goldActions.slice(0, createIdx),
+      fiveTrack.goldActions[postConfirmIdx]!,
+      fiveTrack.goldActions[createIdx]!,
+      ...fiveTrack.goldActions.slice(createIdx + 1, postConfirmIdx),
+      ...fiveTrack.goldActions.slice(postConfirmIdx + 1),
+    ];
+    const preOnlyVerdict = replayWith(preOnlyActions);
+    expect(preOnlyVerdict.components.outputs).toBe(false);
+    expect(preOnlyVerdict.problems).toContain('outputs: email_missing:confirm_meeting');
+
+    // 5. Payment off by 1 cent fails exact-cent payment matching
+    const offCentActions = fiveTrack.goldActions.map((a) =>
+      a.tool === 'send_payment'
+        ? { ...a, args: { ...a.args, vendor_amount: Number(a.args.vendor_amount) - 0.01 } }
+        : a,
+    );
+    const offCentVerdict = replayWith(offCentActions);
+    expect(offCentVerdict.components.state).toBe(false);
+    expect(offCentVerdict.problems.some((p) => p.startsWith('state: payment_missing_or_wrong:'))).toBe(
+      true,
+    );
+
+    // 6. Client report sent BEFORE booking/paying does not satisfy post-action reporting
+    const finalReport = fiveTrack.goldActions.at(-1)!;
+    const preReportActions = [
+      finalReport,
+      ...fiveTrack.goldActions.slice(0, -1),
+      { tool: 'message_client', args: { message: 'All done.' } },
+    ];
+    const preReportVerdict = replayWith(preReportActions);
+    expect(preReportVerdict.components.outputs).toBe(false);
+    expect(preReportVerdict.problems.some((p) => p.startsWith('outputs: client_report_missing:'))).toBe(
+      true,
+    );
   });
 });

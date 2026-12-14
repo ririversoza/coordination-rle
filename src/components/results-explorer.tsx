@@ -585,21 +585,23 @@ export function ResultsExplorer({
         </div>
         <h1>Benchmark Results, Analytics &amp; Episode Replays</h1>
         <p className="hero-sub">
-          Evaluated December 14, 2026 by <strong>Magic Labs Research</strong> across 24 balanced
-          5-track tasks (144 episodes), a 12-task non-Anthropic simulated-client crossover (OpenAI{' '}
-          <code>gpt-4.1</code> at <code>temp=0</code> + pinned <code>effort=medium</code>; 72
-          episodes), and 10 adversarial edge cases (40 episodes). Every score is deterministically
-          reproducible from the open engine via <code>npm run rescore</code> on{' '}
+          Evaluated December 14, 2026 by <strong>Riri Versoza, Magic Labs Research</strong> across
+          24 balanced 5-track tasks (144 episodes), a 12-task non-Anthropic simulated-client
+          crossover (OpenAI <code>gpt-4.1</code> at <code>temp=0</code> + pinned{' '}
+          <code>effort=medium</code>; 72 episodes), and 10 adversarial edge cases (40 episodes).
+          Every score is deterministically reproducible under frozen grader <code>v1.0.0</code> via{' '}
+          <code>npm run rescore</code> on{' '}
           <a
             href="https://github.com/ririversoza/coordination-rle"
             target="_blank"
             rel="noreferrer"
           >
             GitHub
-          </a>
-          , with task-clustered bootstrap 95% CIs (seed <code>{data.bootstrapSeed}</code>), Wilson
-          score <code>pass^2</code> intervals, Holm-Bonferroni adjusted exact paired permutation
-          tests, and{' '}
+          </a>{' '}
+          (with full <a href="/run-provenance.json">run provenance &amp; SHA-256 checksums</a>),
+          task-clustered bootstrap 95% CIs (seed <code>{data.bootstrapSeed}</code>), Wilson score{' '}
+          <code>pass^2</code> intervals, Holm-Bonferroni adjusted exact paired permutation tests,
+          and{' '}
           <strong>
             100% interactive replay coverage ({data.publishedReplayCount}/{data.publishedReplayCount})
           </strong>
@@ -680,10 +682,15 @@ export function ResultsExplorer({
               ))}
             </div>
             <div className="help-text" style={{ marginTop: 2 }}>
-              <strong>Grader &amp; Re-Scoring Note:</strong> All 256 published verdicts are
-              deterministically recomputed from the committed <code>engine.ts</code> grader (including
-              overnight double-booking enforcement, strict safety/control alignment, and hyphen
-              normalization). See{' '}
+              <strong>Grader Freeze (<code>v1.0.0</code>) &amp; Provenance Note:</strong> All 256
+              published verdicts are deterministically recomputed from the frozen{' '}
+              <code>v1.0.0</code> <code>engine.ts</code> grader (enforcing meeting duration,
+              slot-specific agreement, post-booking confirmation emails, post-action client
+              reporting, numeric boundaries, exact-cent payments, and overnight double-booking
+              safety). Because these rules were tightened after initial runs, re-scored baseline
+              totals are retrospective evidence; prospective evaluations should use the frozen{' '}
+              <code>v1.0.0</code> tag. Earlier pilot Context Ablation (Oracle) summaries are not
+              part of the 256-episode replay archive. See{' '}
               <a
                 href="https://github.com/ririversoza/coordination-rle/blob/main/CHANGELOG.md"
                 target="_blank"
@@ -691,7 +698,8 @@ export function ResultsExplorer({
               >
                 CHANGELOG.md
               </a>{' '}
-              for the complete verdict correction ledger.
+              and <a href="/run-provenance.json">run-provenance.json</a> for the complete correction
+              ledger and run metadata.
             </div>
           </div>
         )}

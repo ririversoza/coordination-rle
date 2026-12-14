@@ -33,15 +33,17 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <footer className="site-footer">
           <div className="site-footer-inner">
             <span>
-              <strong>Coordination RLE</strong> by <strong>Magic Labs Research</strong> ·
-              Zero-PII <code>*.test</code> worlds · Deterministic Grader ·{' '}
+              <strong>Coordination RLE</strong> by <strong>Riri Versoza, Magic Labs Research</strong>{' '}
+              · Zero-PII <code>*.test</code> worlds · Frozen Deterministic Grader (
+              <code>v1.0.0</code>) ·{' '}
               <a
                 href="https://github.com/ririversoza/coordination-rle"
                 target="_blank"
                 rel="noreferrer"
               >
-                Open Source &amp; Rescore CLI on GitHub ↗
-              </a>
+                GitHub ↗
+              </a>{' '}
+              · <a href="/run-provenance.json">Run Provenance ↗</a>
             </span>
             <span>
               BYOK API keys are held in browser memory and forwarded transiently over HTTPS via

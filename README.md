@@ -1,6 +1,6 @@
 # Coordination RLE — Multi-Party Executive Coordination Benchmark
 
-**Magic Labs Research** · MIT License ([LICENSE](./LICENSE)) · Live portal: [coordination-rle.vercel.app](https://coordination-rle.vercel.app) · Correction ledger: [CHANGELOG.md](./CHANGELOG.md)
+**Riri Versoza, Magic Labs Research** · Frozen Grader `v1.0.0` (tag `grader-v1.0.0`) · MIT License ([LICENSE](./LICENSE)) · Live portal: [coordination-rle.vercel.app](https://coordination-rle.vercel.app) · Correction ledger: [CHANGELOG.md](./CHANGELOG.md) · Execution provenance: [public/run-provenance.json](./public/run-provenance.json)
 
 An open, deterministically graded benchmark and reinforcement learning environment evaluating whether AI agents can coordinate an executive's week across email, calendars, vendor payments, approvals, and back-office trackers over multiple simulated working days.
 
