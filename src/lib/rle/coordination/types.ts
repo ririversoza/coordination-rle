@@ -83,6 +83,8 @@ export type TopicTrigger = {
   fallback?: boolean;
   // Optional reply-delay override in days (e.g. 0 for immediate payment/confirmation receipt).
   replyDays?: number;
+  // When true (or id matches `ack:*_paid`), only fires after a payment to this correspondent exists.
+  requiresPayment?: boolean;
 };
 
 export type DayInjection = {

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Box, PageHeader } from '@/components/page-header';
 import { ARCHETYPE_LABELS } from '@/data/task-bank';
-import type { ArchetypeId, ReferenceBenchmarkData } from '@/data/types';
+import type { FiveTrackArchetypeId, ReferenceBenchmarkData } from '@/data/types';
 import {
   buildDpoPairs,
   buildRlRecords,
@@ -14,7 +14,7 @@ import {
   type RlExportFormat,
 } from '@/lib/export/rl-export';
 
-const ARCHETYPES: Exclude<ArchetypeId, 'hand_written'>[] = [
+const ARCHETYPES: FiveTrackArchetypeId[] = [
   'sequential_rebudget',
   'room_pool',
   'selective_triage',

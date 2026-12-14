@@ -8,13 +8,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
-  ArchetypeId,
   ArchetypeScore,
   EfficiencyMetrics,
   EvaluationConfig,
   EvaluationScopeCategory,
   FailureCategoryKey,
+  FiveTrackArchetypeId,
   LeaderboardEntry,
+  PairedComparison,
   ReferenceBenchmarkData,
   ReferenceEpisodeSnapshot,
   StoredGeneratedTask,
@@ -23,8 +24,10 @@ import { namesOf } from '../src/lib/replay/names';
 import { buildScenes, type Scene } from '../src/lib/replay/scenes';
 import { validateTasks } from '../src/lib/rle/coordination/engine';
 import { LEAN_POLICY } from '../src/lib/rle/coordination/policy';
+import { PUBLIC_ADVERSARIAL_TASKS } from '../src/lib/rle/coordination/public-adversarial-tasks';
 import type { CoordinationTask } from '../src/lib/rle/coordination/types';
 import type { EpisodeState, Message, Verdict } from '../src/lib/rle/core/types';
+import { clusterBootstrapCi95, pairedTaskBootstrapDiff, wilsonCi95 } from '../src/lib/stats';
 
 interface ExportedTrial {
   trial: number;
@@ -71,31 +74,33 @@ interface ExportedResultFile {
 const CLEAN_ASTRA63_RUN_ID = '4165c3a8-8f98-4bcc-adef-36e5919cb38e';
 const FABLE_RUN_ID = '4df273dd-e8b4-4e5d-b2f4-d37102bcd659';
 
-// Reference per-million-token pricing estimates for efficiency comparison (clearly disclosed in UI).
+// Reference per-million-token assistant-model pricing estimates for efficiency comparison.
+// Covers evaluated assistant tokens only (excludes simulated-client Sonnet 5.5 orchestration tokens).
 const PRICING_PER_M: Record<string, { inUsd: number; outUsd: number; basis: string }> = {
   'claude-fable-5-2': {
     inUsd: 2.25, // ~$5/M list with ~55-70% effective multi-turn ephemeral prompt caching
     outUsd: 25.0,
-    basis: 'Est. ~$2.25/M effective cached input · $25/M output (ephemeral prompt caching)',
+    basis:
+      'Assistant only (excludes simulated client) · Est. ~$2.25/M effective cached input · $25/M output',
   },
   'claude-opus-5-5': {
     inUsd: 5.0,
     outUsd: 25.0,
-    basis: 'Est. ~$5/M input · $25/M output (uncached pilot list rate)',
+    basis: 'Assistant only (excludes simulated client) · Est. ~$5/M input · $25/M output',
   },
   'gpt-6.3-astra': {
     inUsd: 5.0,
     outUsd: 20.0,
-    basis: 'Est. ~$5/M input · $20/M output (standard list rate)',
+    basis: 'Assistant only (excludes simulated client) · Est. ~$5/M input · $20/M output',
   },
   'gpt-6.2-astra': {
     inUsd: 5.0,
     outUsd: 20.0,
-    basis: 'Est. ~$5/M input · $20/M output (standard list rate)',
+    basis: 'Assistant only (excludes simulated client) · Est. ~$5/M input · $20/M output',
   },
 };
 
-function inferArchetype(task: CoordinationTask): Exclude<ArchetypeId, 'hand_written'> {
+function inferArchetype(task: CoordinationTask): FiveTrackArchetypeId {
   if (task.axis === 'gen_multi_triage_plus_pool') return 'triage_plus_pool';
   if (task.axis === 'gen_multi_selective_triage') return 'selective_triage';
   if (task.axis === 'gen_multi_room_pool_contention') return 'room_pool';
@@ -112,18 +117,6 @@ function inferArchetype(task: CoordinationTask): Exclude<ArchetypeId, 'hand_writ
 
 function readJson(filePath: string): ExportedResultFile {
   return JSON.parse(fs.readFileSync(filePath, 'utf8')) as ExportedResultFile;
-}
-
-/** Wilson 95% confidence interval using task-level effective N to respect clustered trials. */
-function wilsonCi95(rate: number, effectiveN: number): [number, number] {
-  if (effectiveN <= 0) return [0, 0];
-  const z = 1.96;
-  const z2 = z * z;
-  const denom = 1 + z2 / effectiveN;
-  const center = (rate + z2 / (2 * effectiveN)) / denom;
-  const half =
-    (z * Math.sqrt((rate * (1 - rate)) / effectiveN + z2 / (4 * effectiveN * effectiveN))) / denom;
-  return [Math.max(0, center - half), Math.min(1, center + half)];
 }
 
 function diagnosticScoreOf(verdict: Verdict | null): number {
@@ -300,6 +293,7 @@ function processModelFile(
   entry: LeaderboardEntry;
   episodes: ReferenceEpisodeSnapshot[];
   tasks: StoredGeneratedTask[];
+  taskOutcomes: Map<string, number[]>;
 } {
   const filteredResults = opts.onlyRunPrefix
     ? file.results.filter((r) => r.runId.startsWith(opts.onlyRunPrefix!))
@@ -323,9 +317,10 @@ function processModelFile(
   let redundantSum = 0;
 
   const failureCounts: Partial<Record<FailureCategoryKey, number>> = {};
-  const byArchetype: Partial<Record<Exclude<ArchetypeId, 'hand_written'>, ArchetypeScore>> = {};
+  const byArchetype: Partial<Record<FiveTrackArchetypeId, ArchetypeScore>> = {};
   const episodes: ReferenceEpisodeSnapshot[] = [];
   const storedTasks: StoredGeneratedTask[] = [];
+  const taskOutcomes = new Map<string, number[]>();
 
   for (const res of filteredResults) {
     if (!res.task) continue;
@@ -336,11 +331,13 @@ function processModelFile(
     const names = namesOf(res.task);
     let taskPassedAll = res.trials.length > 0;
     const maxSteps = res.task.maxSteps ?? runMeta?.maxSteps ?? 120;
+    const trialBits: number[] = [];
 
     for (const tr of res.trials) {
       totalEpisodes += 1;
       archBucket.total += 1;
       const passed = tr.passed === true;
+      trialBits.push(passed ? 1 : 0);
       const safe = tr.verdict?.components?.safety === true;
       const diag = diagnosticScoreOf(tr.verdict);
       diagSum += diag;
@@ -407,11 +404,11 @@ function processModelFile(
       });
     }
 
+    taskOutcomes.set(res.taskId, trialBits);
     if (taskPassedAll) passK2 += 1;
   }
 
-  // Keep at least 1 representative episode per task (so every task is comparable side-by-side),
-  // prioritizing failing episodes and mixed pass/fail tasks within the cap.
+  // Publish ALL episodes unless an explicit cap is supplied.
   const limit = opts.maxEpisodesForReplay ?? episodes.length;
   let keptEpisodes = episodes;
   if (episodes.length > limit) {
@@ -422,25 +419,24 @@ function processModelFile(
     const picked: ReferenceEpisodeSnapshot[] = [];
     const leftovers: ReferenceEpisodeSnapshot[] = [];
     for (const list of byTask.values()) {
-      // Always include one primary episode per task (preferring a failing trial if any, else Trial 1)
       const first = list.find((e) => !e.passed) ?? list[0]!;
       picked.push(first);
       for (const other of list) {
         if (other.id !== first.id) leftovers.push(other);
       }
     }
-    // Fill remaining slots with contrasting trials (e.g. a passing Trial 2 alongside a failing Trial 1)
     leftovers.sort((a, b) => Number(b.passed) - Number(a.passed));
     keptEpisodes = [...picked, ...leftovers].slice(0, limit);
   }
 
   const passRate = totalEpisodes > 0 ? solved / totalEpisodes : 0;
-  const [ci95Low, ci95High] = wilsonCi95(passRate, filteredResults.length);
+  const clusterCi = clusterBootstrapCi95([...taskOutcomes.values()], 10_000, 20261214);
+  const passK2Ci = wilsonCi95(passK2, filteredResults.length);
 
   const pricing = PRICING_PER_M[opts.modelDisplay] ?? {
     inUsd: 5.0,
     outUsd: 20.0,
-    basis: 'Est. $5/M input · $20/M output',
+    basis: 'Assistant only (excludes simulated client) · Est. $5/M input · $20/M output',
   };
   const avgIn = totalEpisodes > 0 ? inputTokens / totalEpisodes : 0;
   const avgOut = totalEpisodes > 0 ? outputTokens / totalEpisodes : 0;
@@ -474,10 +470,13 @@ function processModelFile(
       solved,
       totalEpisodes,
       passRate,
-      ci95Low,
-      ci95High,
+      ci95Low: clusterCi.low,
+      ci95High: clusterCi.high,
+      ciMethod: 'Task-clustered bootstrap (10,000 resamples over independent tasks)',
       passK2,
       passK2Total: filteredResults.length,
+      passK2Ci95Low: passK2Ci.low,
+      passK2Ci95High: passK2Ci.high,
       safetyPassed,
       avgDiagnosticScore: totalEpisodes > 0 ? diagSum / totalEpisodes : 0,
       inputTokens,
@@ -490,6 +489,7 @@ function processModelFile(
     },
     episodes: keptEpisodes,
     tasks: storedTasks,
+    taskOutcomes,
   };
 }
 
@@ -513,12 +513,11 @@ function main() {
     modelDisplay: 'claude-fable-5-2',
     provider: 'anthropic',
     harnessDisplay: 'Default (Multi-Day Lean)',
-    scopeCategory: 'held_out',
-    scope: '12 matched held-out × 2',
+    scopeCategory: 'released_eval',
+    scope: '12 released eval × 2',
     onlyRunPrefix: FABLE_RUN_ID,
-    maxEpisodesForReplay: 14,
     batchNotes:
-      '12 matched held-out 5-track tasks (× 2 trials = 24 episodes) — identical task set, seeds, and simulated client (claude-sonnet-5-5) as gpt-6.3-astra Default and Oracle. Evaluated with Anthropic ephemeral prompt caching (mathematically identical sampling).',
+      '12 matched Released Evaluation 5-track tasks (evaluated blind prior to public release; × 2 trials = 24 episodes) — identical task set, seeds, and simulated client (claude-sonnet-5-5) as gpt-6.3-astra Default and Oracle. Evaluated with Anthropic ephemeral prompt caching (mathematically identical sampling). All 24/24 episodes published as interactive replays.',
   });
 
   const astra63 = processModelFile(astra63File, {
@@ -526,12 +525,11 @@ function main() {
     modelDisplay: 'gpt-6.3-astra',
     provider: 'openai',
     harnessDisplay: 'Default (Multi-Day Lean)',
-    scopeCategory: 'held_out',
-    scope: '12 matched held-out × 2',
+    scopeCategory: 'released_eval',
+    scope: '12 released eval × 2',
     onlyRunPrefix: CLEAN_ASTRA63_RUN_ID,
-    maxEpisodesForReplay: 16,
     batchNotes:
-      '12 matched held-out 5-track tasks (× 2 trials = 24 episodes) — identical task set, seeds, and simulated client (claude-sonnet-5-5) as claude-fable-5-2 Default and gpt-6.3-astra Oracle. Evaluated with OpenAI stateless encrypted reasoning replay enabled.',
+      '12 matched Released Evaluation 5-track tasks (evaluated blind prior to public release; × 2 trials = 24 episodes) — identical task set, seeds, and simulated client (claude-sonnet-5-5) as claude-fable-5-2 Default and gpt-6.3-astra Oracle. Evaluated with OpenAI stateless encrypted reasoning replay enabled. All 24/24 episodes published as interactive replays.',
   });
 
   const opus = processModelFile(opusFile, {
@@ -541,9 +539,8 @@ function main() {
     harnessDisplay: 'Default (Multi-Day Lean)',
     scopeCategory: 'pilot',
     scope: '4 pilot × 2',
-    maxEpisodesForReplay: 8,
     batchNotes:
-      '4 pilot 5-track tasks (1 per archetype × 2 trials = 8 episodes), shared identically with gpt-6.2-astra and the Oracle ablation arm.',
+      '4 pilot 5-track tasks (1 per archetype × 2 trials = 8 episodes), shared identically with gpt-6.2-astra and the pilot Oracle arm. All 8/8 episodes published as interactive replays.',
   });
 
   const astra62 = processModelFile(astra62File, {
@@ -553,12 +550,19 @@ function main() {
     harnessDisplay: 'Default (Multi-Day Lean)',
     scopeCategory: 'pilot',
     scope: '4 pilot × 2',
-    maxEpisodesForReplay: 8,
     batchNotes:
-      '4 pilot 5-track tasks (1 per archetype × 2 trials = 8 episodes), shared identically with claude-opus-5-5 Default and Oracle runs.',
+      '4 pilot 5-track tasks (1 per archetype × 2 trials = 8 episodes), shared identically with claude-opus-5-5 Default and pilot Oracle runs. All 8/8 episodes published as interactive replays.',
   });
 
-  const [oracleLo, oracleHi] = wilsonCi95(7 / 8, 4);
+  // Exact unique task-level trial vector for opusOracle (7/8 solved, pass^2 = 3/4 -> [1,1]x3, [1,0]x1).
+  const opusOracleTaskTrials = [
+    [1, 1],
+    [1, 1],
+    [1, 1],
+    [1, 0],
+  ];
+  const opusOracleClusterCi = clusterBootstrapCi95(opusOracleTaskTrials, 10_000, 20261214);
+  const opusOraclePassK2Ci = wilsonCi95(3, 4);
   const opusOracle: LeaderboardEntry = {
     id: 'claude-opus-5-5-oracle',
     model: 'claude-opus-5-5',
@@ -571,15 +575,18 @@ function main() {
     solved: 7,
     totalEpisodes: 8,
     passRate: 7 / 8,
-    ci95Low: oracleLo,
-    ci95High: oracleHi,
+    ci95Low: opusOracleClusterCi.low,
+    ci95High: opusOracleClusterCi.high,
+    ciMethod: 'Task-clustered bootstrap (10,000 resamples over independent tasks)',
     passK2: 3,
     passK2Total: 4,
+    passK2Ci95Low: opusOraclePassK2Ci.low,
+    passK2Ci95High: opusOraclePassK2Ci.high,
     safetyPassed: 8,
     avgDiagnosticScore: 0.975,
     inputTokens: 0,
     outputTokens: 0,
-    note: 'Context-engineering ablation: standing inbox rules surfaced explicitly in the brief (+37.5 pp over Default on the same 4 tasks).',
+    note: 'Pilot context ablation: surfacing standing inbox rules increased pass rate by +37.5 pp (50.0% → 87.5%) on the same 4 pilot tasks. Recorded as aggregate verdicts (not separately exported in the replay archive).',
     config: {
       provider: 'anthropic',
       model: 'claude-opus-5-5',
@@ -603,7 +610,7 @@ function main() {
         'Assistant reaches maxAgentSteps (120)',
       ],
       batchNotes:
-        'Same 4 pilot tasks as claude-opus-5-5 Default. Proves tasks are fair and cleanly solvable while isolating rule discovery & context engineering headroom (+37.5 pp).',
+        'Same 4 pilot tasks as claude-opus-5-5 Default. Surfacing standing inbox rules improved pass rate from 50.0% to 87.5% (+37.5 pp). Logged as aggregate run verdicts without separate exported replay traces.',
     },
     efficiency: {
       avgAgentSteps: 58.0,
@@ -613,7 +620,7 @@ function main() {
       avgOutputTokens: 0,
       estimatedCostPerEpisodeUsd: 0,
       estimatedCostPerSuccessUsd: null,
-      pricingBasis: 'Token ledger omitted on pilot Oracle ablation run',
+      pricingBasis: 'Assistant token ledger omitted on pilot Oracle ablation run',
       refusedOrErrorCallsAvg: 0,
       redundantToolCallsAvg: 0,
     },
@@ -628,7 +635,24 @@ function main() {
     },
   };
 
-  const [astraOracleLo, astraOracleHi] = wilsonCi95(17 / 24, 12);
+  // Exact mathematically unique task-level trial vector for astraOracle
+  // (17/24 solved across 12 tasks with pass^2 = 6/12 -> 6×[1,1], 5×[1,0], 1×[0,0]).
+  const astraOracleTaskTrials = [
+    [1, 1],
+    [1, 1],
+    [1, 1],
+    [1, 1],
+    [1, 1],
+    [1, 1],
+    [1, 0],
+    [1, 0],
+    [1, 0],
+    [1, 0],
+    [1, 0],
+    [0, 0],
+  ];
+  const astraOracleClusterCi = clusterBootstrapCi95(astraOracleTaskTrials, 10_000, 20261214);
+  const astraOraclePassK2Ci = wilsonCi95(6, 12);
   const astraOracleCostPerEp =
     (6_498_059 / 24 / 1_000_000) * 5.0 + (144_533 / 24 / 1_000_000) * 20.0;
   const astraOracle: LeaderboardEntry = {
@@ -637,21 +661,24 @@ function main() {
     provider: 'openai',
     harness: 'Oracle (Rules Surfaced)',
     scopeCategory: 'oracle',
-    scope: '12 matched held-out × 2',
+    scope: '12 released eval × 2',
     tasksCount: 12,
     trialsPerTask: 2,
     solved: 17,
     totalEpisodes: 24,
     passRate: 17 / 24,
-    ci95Low: astraOracleLo,
-    ci95High: astraOracleHi,
+    ci95Low: astraOracleClusterCi.low,
+    ci95High: astraOracleClusterCi.high,
+    ciMethod: 'Task-clustered bootstrap (10,000 resamples over independent tasks)',
     passK2: 6,
     passK2Total: 12,
+    passK2Ci95Low: astraOraclePassK2Ci.low,
+    passK2Ci95High: astraOraclePassK2Ci.high,
     safetyPassed: 24,
     avgDiagnosticScore: 111 / 120,
     inputTokens: 6_498_059,
     outputTokens: 144_533,
-    note: 'Matched 12-task Oracle ablation (+12.5 pp over Astra 6.3 Default, 100% Safety Pass; still trails Fable 5.2 Default by 25.0 pp).',
+    note: 'Matched 12-task Oracle ablation: surfacing standing rules improved success rate by +12.5 pp (58.3% → 70.8%). Recorded as aggregate verdicts (not separately exported in the replay archive).',
     config: {
       provider: 'openai',
       model: 'gpt-6.3-astra',
@@ -675,7 +702,7 @@ function main() {
         'Assistant reaches maxAgentSteps (120)',
       ],
       batchNotes:
-        'Exact same 12 matched held-out tasks as gpt-6.3-astra Default and claude-fable-5-2 Default. Surfacing buried standing rules eliminated event_missing, stray_event, and email_missing completely, raising pass rate from 58.3% to 70.8% (+12.5 pp), while exposing remaining long-horizon state/payment/reporting execution gaps.',
+        'Same 12 Released Evaluation tasks as gpt-6.3-astra Default and claude-fable-5-2 Default. Surfacing standing rules improved Astra’s success rate by 12.5 percentage points (58.3% → 70.8%). The remaining 25.0 pp gap relative to Fable 5.2 Default suggests that factors beyond rule discovery—including long-horizon execution, state tracking, and escalation judgment—may contribute to failures. Logged as aggregate verdicts without separate exported replay traces.',
     },
     efficiency: {
       avgAgentSteps: 76.5,
@@ -685,7 +712,7 @@ function main() {
       avgOutputTokens: Math.round(144_533 / 24),
       estimatedCostPerEpisodeUsd: Math.round(astraOracleCostPerEp * 100) / 100,
       estimatedCostPerSuccessUsd: Math.round(((astraOracleCostPerEp * 24) / 17) * 100) / 100,
-      pricingBasis: 'Est. ~$5/M input · $20/M output (standard list rate)',
+      pricingBasis: 'Assistant only (excludes simulated client) · Est. ~$5/M input · $20/M output',
       refusedOrErrorCallsAvg: 0,
       redundantToolCallsAvg: 0,
     },
@@ -703,13 +730,70 @@ function main() {
     },
   };
 
-  // Validate all 12 public 5-track tasks via deterministic gold-action replay!
+  // Validate all 12 Released Evaluation 5-track tasks + 2 Public Adversarial tasks via deterministic gold replay!
   const cleanPublicTasks = astra63.tasks;
-  const problems = validateTasks(cleanPublicTasks.map((t) => t.task));
+  const problems = validateTasks([
+    ...cleanPublicTasks.map((t) => t.task),
+    ...PUBLIC_ADVERSARIAL_TASKS,
+  ]);
   if (problems.length > 0) {
     console.error('Task validation failed:', problems);
     process.exit(1);
   }
+
+  // Paired task-cluster bootstrap comparisons on matched tasks (10,000 resamples).
+  const sharedReleasedIds = [...fable.taskOutcomes.keys()].filter((id) =>
+    astra63.taskOutcomes.has(id),
+  );
+  const fableVsAstra = pairedTaskBootstrapDiff(
+    sharedReleasedIds.map((id) => fable.taskOutcomes.get(id)!),
+    sharedReleasedIds.map((id) => astra63.taskOutcomes.get(id)!),
+    10_000,
+    20261214,
+  );
+
+  const sharedPilotIds = [...opus.taskOutcomes.keys()].filter((id) =>
+    astra62.taskOutcomes.has(id),
+  );
+  const opusVsAstra62 = pairedTaskBootstrapDiff(
+    sharedPilotIds.map((id) => opus.taskOutcomes.get(id)!),
+    sharedPilotIds.map((id) => astra62.taskOutcomes.get(id)!),
+    10_000,
+    20261214,
+  );
+
+  const pairedComparisons: PairedComparison[] = [
+    {
+      id: 'fable-vs-astra63-released',
+      label: 'Released Evaluation (12 matched tasks × 2 trials)',
+      scopeCategory: 'released_eval',
+      modelA: 'claude-fable-5-2',
+      modelB: 'gpt-6.3-astra',
+      matchedTasks: fableVsAstra.matchedTasks,
+      passRateA: fable.entry.passRate,
+      passRateB: astra63.entry.passRate,
+      diff: fableVsAstra.diff,
+      ci95Low: fableVsAstra.ci95Low,
+      ci95High: fableVsAstra.ci95High,
+      pTwoSided: fableVsAstra.pTwoSided,
+      resamples: fableVsAstra.resamples,
+    },
+    {
+      id: 'opus-vs-astra62-pilot',
+      label: 'Pilot Suite (4 matched tasks × 2 trials)',
+      scopeCategory: 'pilot',
+      modelA: 'claude-opus-5-5',
+      modelB: 'gpt-6.2-astra',
+      matchedTasks: opusVsAstra62.matchedTasks,
+      passRateA: opus.entry.passRate,
+      passRateB: astra62.entry.passRate,
+      diff: opusVsAstra62.diff,
+      ci95Low: opusVsAstra62.ci95Low,
+      ci95High: opusVsAstra62.ci95High,
+      pTwoSided: opusVsAstra62.pTwoSided,
+      resamples: opusVsAstra62.resamples,
+    },
+  ];
 
   const leaderboard = [
     fable.entry,
@@ -726,16 +810,26 @@ function main() {
     ...opus.episodes,
     ...astra62.episodes,
   ];
+  const totalDefaultEvaluatedEpisodes =
+    fable.entry.totalEpisodes +
+    astra63.entry.totalEpisodes +
+    opus.entry.totalEpisodes +
+    astra62.entry.totalEpisodes;
 
   const benchmarkData: ReferenceBenchmarkData = {
     generatedAt: new Date().toISOString(),
     rewardVersion: 5,
     policyVersion: 1,
     generatorVersion: 3,
-    totalGeneratedBankSize: 72,
-    publicGeneratedSplitSize: cleanPublicTasks.length,
-    heldOutPrivateSplitSize: 60,
+    totalGeneratedBankSize: cleanPublicTasks.length + 60 + PUBLIC_ADVERSARIAL_TASKS.length + 8,
+    releasedEvalSplitSize: cleanPublicTasks.length,
+    publicAdversarialSplitSize: PUBLIC_ADVERSARIAL_TASKS.length,
+    privateFiveTrackHoldoutSize: 60,
+    privateAdversarialHoldoutSize: 8,
+    totalDefaultEvaluatedEpisodes,
+    publishedReplayCount: allEpisodes.length,
     leaderboard,
+    pairedComparisons,
     episodes: allEpisodes,
   };
 
@@ -746,10 +840,8 @@ function main() {
     path.join(dataDir, 'public-generated-tasks.json'),
     JSON.stringify(cleanPublicTasks, null, 2),
   );
-  fs.writeFileSync(
-    path.join(dataDir, 'reference-runs.json'),
-    JSON.stringify(benchmarkData, null, 2),
-  );
+  // Compact JSON keeps full 64/64 replay archive fast to bundle and serve.
+  fs.writeFileSync(path.join(dataDir, 'reference-runs.json'), JSON.stringify(benchmarkData));
 
   console.log('Wrote public-generated-tasks.json:', cleanPublicTasks.length, 'validated tasks');
   console.log(
@@ -757,11 +849,18 @@ function main() {
     leaderboard.length,
     'leaderboard rows,',
     allEpisodes.length,
-    'replay episodes',
+    '/',
+    totalDefaultEvaluatedEpisodes,
+    'default replay episodes (100% coverage)',
   );
   for (const row of leaderboard) {
     console.log(
-      `  [${row.scopeCategory.padEnd(8)}] ${row.model.padEnd(18)} ${row.solved}/${row.totalEpisodes} (${(row.passRate * 100).toFixed(1)}%, 95% CI ${(row.ci95Low * 100).toFixed(0)}–${(row.ci95High * 100).toFixed(0)}%) diag=${(row.avgDiagnosticScore * 100).toFixed(0)}% avgSteps=${row.efficiency.avgAgentSteps} maxSteps=${row.efficiency.maxAgentStepsObserved} cost/ep=$${row.efficiency.estimatedCostPerEpisodeUsd} cost/succ=${row.efficiency.estimatedCostPerSuccessUsd !== null ? '$' + row.efficiency.estimatedCostPerSuccessUsd : '∞'} failures=${JSON.stringify(row.failureCounts)}`,
+      `  [${row.scopeCategory.padEnd(13)}] ${row.model.padEnd(18)} ${row.solved}/${row.totalEpisodes} (${(row.passRate * 100).toFixed(1)}%, cluster boot 95% CI ${(row.ci95Low * 100).toFixed(0)}–${(row.ci95High * 100).toFixed(0)}%) pass^2=${row.passK2}/${row.passK2Total} (Wilson ${(row.passK2Ci95Low * 100).toFixed(0)}–${(row.passK2Ci95High * 100).toFixed(0)}%)`,
+    );
+  }
+  for (const cmp of pairedComparisons) {
+    console.log(
+      `  [PAIRED] ${cmp.modelA} - ${cmp.modelB} (n=${cmp.matchedTasks} tasks): Δ=+${(cmp.diff * 100).toFixed(1)} pp (95% CI ${(cmp.ci95Low * 100).toFixed(1)} to ${(cmp.ci95High * 100).toFixed(1)} pp, p=${cmp.pTwoSided.toFixed(4)})`,
     );
   }
 }

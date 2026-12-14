@@ -16,8 +16,10 @@ import { officeTab } from '@/lib/replay/office';
 import { withoutCodes } from '@/lib/replay/plain';
 import { buildScenes } from '@/lib/replay/scenes';
 import { initialEnv, step, validateTasks } from '@/lib/rle/coordination/engine';
+import { PUBLIC_ADVERSARIAL_TASKS } from '@/lib/rle/coordination/public-adversarial-tasks';
 import { COORDINATION_TASKS } from '@/lib/rle/coordination/tasks';
 import type { Message } from '@/lib/rle/core/types';
+import { clusterBootstrapCi95, pairedTaskBootstrapDiff, wilsonCi95 } from '@/lib/stats';
 
 const TOOL_NAMES_PATTERN =
   /\b(hand_off_to_human|send_email|send_payment|create_event|update_event|cancel_event|request_client_approval|end_workday|update_sheet_cell)\b/;
@@ -446,22 +448,83 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     }
   });
 
-  it('includes valid task-clustered 95% CIs, evaluation configs, and separated scopes for all leaderboard rows', () => {
+  it('validates the 2 public adversarial sample tasks via gold-action replay with zero raw tool names', () => {
+    expect(PUBLIC_ADVERSARIAL_TASKS).toHaveLength(2);
+    expect(validateTasks(PUBLIC_ADVERSARIAL_TASKS)).toEqual([]);
+    for (const task of PUBLIC_ADVERSARIAL_TASKS) {
+      expect(TOOL_NAMES_PATTERN.test(task.client.instruction)).toBe(false);
+      for (const m of task.world.inbox) {
+        expect(TOOL_NAMES_PATTERN.test(m.body)).toBe(false);
+      }
+      for (const inj of task.world.dayInjections ?? []) {
+        expect(TOOL_NAMES_PATTERN.test(inj.body)).toBe(false);
+      }
+    }
+  });
+
+  it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, paired comparisons, and 64/64 default replay coverage', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const scopes = new Set(data.leaderboard.map((r) => r.scopeCategory));
-    expect(scopes.has('held_out')).toBe(true);
+    expect(scopes.has('released_eval')).toBe(true);
     expect(scopes.has('pilot')).toBe(true);
     expect(scopes.has('oracle')).toBe(true);
+
+    expect(data.totalDefaultEvaluatedEpisodes).toBe(64);
+    expect(data.publishedReplayCount).toBe(64);
+    expect(data.episodes).toHaveLength(64);
+    expect(data.pairedComparisons.length).toBeGreaterThanOrEqual(2);
 
     for (const row of data.leaderboard) {
       expect(row.ci95Low).toBeGreaterThanOrEqual(0);
       expect(row.ci95Low).toBeLessThanOrEqual(row.passRate + 1e-9);
       expect(row.ci95High).toBeGreaterThanOrEqual(row.passRate - 1e-9);
       expect(row.ci95High).toBeLessThanOrEqual(1);
+      expect(row.passK2Ci95Low).toBeGreaterThanOrEqual(0);
+      expect(row.passK2Ci95High).toBeLessThanOrEqual(1);
+      expect(row.ciMethod).toContain('bootstrap');
       expect(row.efficiency.maxAgentStepsObserved).toBeLessThanOrEqual(row.config.maxAgentSteps);
       expect(row.config.clientModel).toBeTruthy();
       expect(row.config.systemPromptExcerpt.length).toBeGreaterThan(40);
       expect(row.config.terminationConditions.length).toBeGreaterThanOrEqual(3);
     }
+
+    const fableVsAstra = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-released');
+    expect(fableVsAstra).toBeDefined();
+    expect(fableVsAstra!.matchedTasks).toBe(12);
+    expect(fableVsAstra!.diff).toBeCloseTo(23 / 24 - 14 / 24, 6);
+    expect(fableVsAstra!.ci95Low).toBeGreaterThan(0);
+  });
+
+  it('computes deterministic cluster bootstrap, Wilson pass^2, and paired task bootstrap intervals', () => {
+    const a = [
+      [1, 1],
+      [1, 1],
+      [1, 1],
+      [1, 1],
+      [1, 0],
+      [1, 1],
+    ];
+    const b = [
+      [1, 0],
+      [0, 0],
+      [1, 0],
+      [0, 0],
+      [0, 0],
+      [1, 1],
+    ];
+    const ci1 = clusterBootstrapCi95(a, 2000, 42);
+    const ci2 = clusterBootstrapCi95(a, 2000, 42);
+    expect(ci1).toEqual(ci2);
+    expect(ci1.low).toBeLessThanOrEqual(11 / 12);
+    expect(ci1.high).toBeGreaterThanOrEqual(11 / 12);
+
+    const w = wilsonCi95(5, 6);
+    expect(w.low).toBeGreaterThan(0.4);
+    expect(w.high).toBeLessThan(1.0);
+
+    const paired = pairedTaskBootstrapDiff(a, b, 2000, 42);
+    expect(paired.diff).toBeCloseTo(11 / 12 - 4 / 12, 6);
+    expect(paired.ci95Low).toBeGreaterThan(0);
+    expect(paired.pTwoSided).toBeLessThan(0.05);
   });
 });

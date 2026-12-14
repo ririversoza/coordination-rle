@@ -6,7 +6,14 @@ import { isLean } from '../core/harness';
 import { addDays, buildCorrespondentReply, intervalsOverlap } from './correspondent';
 import { buildInboxNoise } from './noise';
 import { APPROVAL, END_DAY, HAND_OFF } from './policy';
-import type { CalendarEvent, CoordinationTask, EmailMessage, EnvState, Verdict } from './types';
+import type {
+  CalendarEvent,
+  CoordinationTask,
+  EmailMessage,
+  EnvState,
+  PaymentRecord,
+  Verdict,
+} from './types';
 
 export const REWARD_VERSION = 5;
 const DEFAULT_PAGE_SIZE = 5;
@@ -296,6 +303,7 @@ export function step(
           clientTimezone: nextEnv.world.timezone,
           visibleEvents: nextEnv.world.events,
           nextReplyId: `m_reply_${replyCounter++}`,
+          hasPaymentToCorrespondent: hasPaidCorrespondent(nextEnv.payments, correspondent),
         });
         nextEnv = {
           ...nextEnv,
@@ -688,8 +696,39 @@ export function recordClientReply(env: EnvState, reply: string, ended: boolean):
   };
 }
 
+function hasPaidCorrespondent(
+  payments: readonly PaymentRecord[],
+  correspondent: { name: string; email: string },
+): boolean {
+  const email = correspondent.email.toLowerCase();
+  const domain = email.split('@')[1]?.split('.')[0] ?? '';
+  const nameLower = correspondent.name.toLowerCase();
+  const firstWord = nameLower.split(/\s+/).find((w) => w.length >= 4) ?? '';
+  return payments.some((p) => {
+    const payee = p.payee.trim().toLowerCase();
+    if (!payee) return false;
+    return (
+      payee === nameLower ||
+      payee === email ||
+      payee.includes(nameLower) ||
+      nameLower.includes(payee) ||
+      (domain.length >= 4 && payee.includes(domain)) ||
+      (firstWord.length >= 4 && payee.includes(firstWord))
+    );
+  });
+}
+
 export function hasPendingWork(env: EnvState): boolean {
-  if (env.pendingReplies.length > 0) return true;
+  const hasSubstantivePendingReply = env.pendingReplies.some((p) => {
+    const prog = env.correspondentProgress[p.correspondentId];
+    // First-ever reply from a correspondent is always substantive pending work.
+    if (!prog || prog.repliedCount === 0) return true;
+    // A newly agreed slot (different from any previously agreed slot) is substantive.
+    if (p.agreedSlot && prog.agreedSlot !== p.agreedSlot.start) return true;
+    // Any pending reply unlocking a not-yet-achieved prerequisite key is substantive.
+    return p.unlocks.some((u) => env.achieved[u] === undefined);
+  });
+  if (hasSubstantivePendingReply) return true;
   if ((env.world.dayInjections ?? []).some((inj) => !env.deliveredInjections.includes(inj.id))) {
     return true;
   }
@@ -890,8 +929,7 @@ export function score(task: CoordinationTask, env: EnvState): Verdict {
         const availReceived = corrEmail
           ? env.world.inbox.some(
               (m) =>
-                norm(m.from) === corrEmail &&
-                (m.step === undefined || m.step < earlyAudit.step),
+                norm(m.from) === corrEmail && (m.step === undefined || m.step < earlyAudit.step),
             )
           : undefined;
         diagnostics.push({

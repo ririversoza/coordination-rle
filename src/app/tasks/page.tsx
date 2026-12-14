@@ -10,7 +10,8 @@ export default function TasksPage() {
   return (
     <TaskBankExplorer
       tasks={tasks}
-      privateHeldOutCount={referenceData.heldOutPrivateSplitSize}
+      privateFiveTrackCount={referenceData.privateFiveTrackHoldoutSize}
+      privateAdversarialCount={referenceData.privateAdversarialHoldoutSize}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { PUBLIC_ADVERSARIAL_TASKS } from '@/lib/rle/coordination/public-adversarial-tasks';
 import { COORDINATION_TASKS, trapsOf } from '@/lib/rle/coordination/tasks';
 import type { CoordinationTask } from '@/lib/rle/coordination/types';
 import publicGeneratedRaw from './public-generated-tasks.json';
@@ -9,13 +10,21 @@ export const ARCHETYPE_LABELS: Record<ArchetypeId, string> = {
   selective_triage: 'Selective Triage',
   triage_plus_pool: 'Triage + Pool',
   hand_written: 'Core Coordination',
+  adversarial_edge_case: 'Adversarial Edge Case',
 };
 
-const publicGenerated = publicGeneratedRaw as unknown as StoredGeneratedTask[];
+const releasedEvalTasks = publicGeneratedRaw as unknown as StoredGeneratedTask[];
 
 export function inferArchetype(task: CoordinationTask): ArchetypeId {
+  if (task.axis === 'adversarial_edge_case' || task.taskId.startsWith('adv_')) {
+    return 'adversarial_edge_case';
+  }
   const id = task.taskId.toLowerCase();
   if (!id.startsWith('gen-')) return 'hand_written';
+  if (task.axis === 'gen_multi_triage_plus_pool') return 'triage_plus_pool';
+  if (task.axis === 'gen_multi_selective_triage') return 'selective_triage';
+  if (task.axis === 'gen_multi_room_pool_contention') return 'room_pool';
+  if (task.axis === 'gen_multi_sequential_rebudget') return 'sequential_rebudget';
   const hasSelectiveFreeze = (task.world.dayInjections ?? []).some(
     (inj) => inj.id === 'inj_selective_freeze' || /freeze|suspend|hold/i.test(inj.subject),
   );
@@ -33,10 +42,15 @@ export interface TaskBankEntry {
 }
 
 const ALL_ENTRIES: TaskBankEntry[] = [
-  ...publicGenerated.map((g) => ({
+  ...releasedEvalTasks.map((g) => ({
     task: g.task,
-    split: 'public_generated' as const,
+    split: 'released_eval' as const,
     archetype: g.archetype,
+  })),
+  ...PUBLIC_ADVERSARIAL_TASKS.map((task) => ({
+    task,
+    split: 'public_adversarial' as const,
+    archetype: 'adversarial_edge_case' as const,
   })),
   ...COORDINATION_TASKS.map((task) => ({
     task,

@@ -3,16 +3,23 @@ import type { Verdict } from '@/lib/rle/core/types';
 import type { Names } from '@/lib/replay/names';
 import type { Scene } from '@/lib/replay/scenes';
 
-export type TaskSplit = 'hand_written' | 'public_generated';
+export type TaskSplit = 'hand_written' | 'released_eval' | 'public_adversarial';
 
 export type ArchetypeId =
   | 'sequential_rebudget'
   | 'room_pool'
   | 'selective_triage'
   | 'triage_plus_pool'
-  | 'hand_written';
+  | 'hand_written'
+  | 'adversarial_edge_case';
 
-export type EvaluationScopeCategory = 'held_out' | 'pilot' | 'oracle';
+export type FiveTrackArchetypeId =
+  | 'sequential_rebudget'
+  | 'room_pool'
+  | 'selective_triage'
+  | 'triage_plus_pool';
+
+export type EvaluationScopeCategory = 'released_eval' | 'pilot' | 'oracle';
 
 export interface PublicTaskSummary {
   id: string;
@@ -32,7 +39,7 @@ export interface PublicTaskSummary {
 
 export interface StoredGeneratedTask {
   id: string;
-  archetype: Exclude<ArchetypeId, 'hand_written'>;
+  archetype: FiveTrackArchetypeId;
   task: CoordinationTask;
 }
 
@@ -112,6 +119,7 @@ export interface EfficiencyMetrics {
   avgCalls: number;
   avgInputTokens: number;
   avgOutputTokens: number;
+  /** Assistant-model estimated API cost per episode (excludes simulated-client tokens). */
   estimatedCostPerEpisodeUsd: number;
   /** Null when solved === 0 (infinite cost per success). */
   estimatedCostPerSuccessUsd: number | null;
@@ -132,11 +140,15 @@ export interface LeaderboardEntry {
   solved: number;
   totalEpisodes: number;
   passRate: number;
-  /** Task-level Wilson 95% CI accounting for clustered trials per task (0..1). */
+  /** Task-clustered bootstrap 95% CI (10,000 resamples over independent tasks, 0..1). */
   ci95Low: number;
   ci95High: number;
+  ciMethod: string;
   passK2: number;
   passK2Total: number;
+  /** Exact Wilson score 95% CI for independent binary per-task pass^2 outcomes (0..1). */
+  passK2Ci95Low: number;
+  passK2Ci95High: number;
   safetyPassed: number;
   avgDiagnosticScore: number;
   inputTokens: number;
@@ -145,7 +157,23 @@ export interface LeaderboardEntry {
   config: EvaluationConfig;
   efficiency: EfficiencyMetrics;
   failureCounts: Partial<Record<FailureCategoryKey, number>>;
-  byArchetype: Partial<Record<Exclude<ArchetypeId, 'hand_written'>, ArchetypeScore>>;
+  byArchetype: Partial<Record<FiveTrackArchetypeId, ArchetypeScore>>;
+}
+
+export interface PairedComparison {
+  id: string;
+  label: string;
+  scopeCategory: EvaluationScopeCategory;
+  modelA: string;
+  modelB: string;
+  matchedTasks: number;
+  passRateA: number;
+  passRateB: number;
+  diff: number;
+  ci95Low: number;
+  ci95High: number;
+  pTwoSided: number;
+  resamples: number;
 }
 
 export interface ReferenceBenchmarkData {
@@ -153,9 +181,21 @@ export interface ReferenceBenchmarkData {
   rewardVersion: number;
   policyVersion: number;
   generatorVersion: number;
+  /** Total published + unpublished five-track + adversarial scenarios in the bank. */
   totalGeneratedBankSize: number;
-  publicGeneratedSplitSize: number;
-  heldOutPrivateSplitSize: number;
+  /** Released reference evaluation tasks evaluated blind prior to publication (12). */
+  releasedEvalSplitSize: number;
+  /** Public adversarial sample tasks exposed for BYOK development (2). */
+  publicAdversarialSplitSize: number;
+  /** Strictly unpublished private five-track holdout tasks (60). */
+  privateFiveTrackHoldoutSize: number;
+  /** Strictly unpublished private adversarial challenge tasks (8). */
+  privateAdversarialHoldoutSize: number;
+  /** Total default-harness reference episodes evaluated across released + pilot suites. */
+  totalDefaultEvaluatedEpisodes: number;
+  /** Total interactive episode replays published in this archive. */
+  publishedReplayCount: number;
   leaderboard: LeaderboardEntry[];
+  pairedComparisons: PairedComparison[];
   episodes: ReferenceEpisodeSnapshot[];
 }

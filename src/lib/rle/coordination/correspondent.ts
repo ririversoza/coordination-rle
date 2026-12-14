@@ -8,6 +8,7 @@ import type {
   Correspondent,
   CorrespondentProgress,
   PendingReply,
+  TopicTrigger,
 } from './types';
 
 export function addDays(isoDate: string, days: number): string {
@@ -290,6 +291,7 @@ export function buildCorrespondentReply(input: {
   clientTimezone: string;
   visibleEvents: readonly CalendarEvent[];
   nextReplyId: string;
+  hasPaymentToCorrespondent?: boolean;
 }): { pending: PendingReply | null; nextProgress: CorrespondentProgress } {
   const { correspondent, progress, subject, body, currentDay, assistantEmail, clientTimezone } =
     input;
@@ -361,7 +363,14 @@ export function buildCorrespondentReply(input: {
 
   // 2. Check topic triggers (facts, add-on quotes, refusals, constraints).
   // Specific (non-fallback) topics suppress fallback topics when any specific topic matches.
-  const allTopics = correspondent.topics ?? [];
+  // Payment-receipt topics (`requiresPayment` or `ack:*_paid`) cannot fire before a payment to this
+  // correspondent is actually recorded in the world ledger.
+  const isTopicEligible = (t: TopicTrigger) => {
+    const needsPayment = t.requiresPayment === true || /^ack:.*_paid$/i.test(t.id);
+    if (needsPayment && !input.hasPaymentToCorrespondent) return false;
+    return true;
+  };
+  const allTopics = (correspondent.topics ?? []).filter(isTopicEligible);
   const matchedSpecific = allTopics.filter(
     (t) =>
       !t.fallback &&

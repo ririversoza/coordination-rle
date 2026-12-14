@@ -8,13 +8,15 @@ import { ARCHETYPE_LABELS } from '@/data/task-bank';
 import type {
   ArchetypeId,
   FailureCategoryKey,
+  FiveTrackArchetypeId,
   LeaderboardEntry,
+  PairedComparison,
   ReferenceBenchmarkData,
   ReferenceEpisodeSnapshot,
 } from '@/data/types';
 import { CLIENT_OPENING_PROMPT } from '@/lib/rle/coordination/policy';
 
-const FIVE_TRACK_ARCHETYPES: Exclude<ArchetypeId, 'hand_written'>[] = [
+const FIVE_TRACK_ARCHETYPES: FiveTrackArchetypeId[] = [
   'sequential_rebudget',
   'room_pool',
   'selective_triage',
@@ -51,7 +53,7 @@ const ENDED_LABELS: Record<string, string> = {
   max_steps: 'Reached max agent step budget (120)',
 };
 
-type BoardTab = 'held_out' | 'pilot' | 'oracle' | 'analytics';
+type BoardTab = 'released_eval' | 'pilot' | 'oracle' | 'analytics';
 
 function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -219,6 +221,33 @@ function ConfigModal({
   );
 }
 
+function PairedBootstrapCallout({ cmp }: { cmp: PairedComparison | undefined }) {
+  if (!cmp) return null;
+  const diffPp = (cmp.diff * 100).toFixed(1);
+  const loPp = (cmp.ci95Low * 100).toFixed(1);
+  const hiPp = (cmp.ci95High * 100).toFixed(1);
+  const pText = cmp.pTwoSided < 0.0001 ? '< 0.0001' : cmp.pTwoSided.toFixed(4);
+  return (
+    <div className="callout" style={{ margin: 0 }}>
+      <strong>
+        Paired Task Bootstrap ({cmp.modelA} − {cmp.modelB}, n = {cmp.matchedTasks} matched tasks):
+      </strong>{' '}
+      <strong>
+        Δ = {cmp.diff >= 0 ? '+' : ''}
+        {diffPp} pp
+      </strong>{' '}
+      (95% paired CI:{' '}
+      <code>
+        {cmp.ci95Low >= 0 ? '+' : ''}
+        {loPp} to {cmp.ci95High >= 0 ? '+' : ''}
+        {hiPp} pp
+      </code>
+      , two-sided bootstrap <code>p {pText}</code> across {cmp.resamples.toLocaleString()}{' '}
+      task-cluster resamples).
+    </div>
+  );
+}
+
 function LeaderboardTable({
   rows,
   onInspectConfig,
@@ -235,9 +264,9 @@ function LeaderboardTable({
             <th>Harness</th>
             <th>Eval Scope</th>
             <th>Official Pass</th>
-            <th>95% CI (Task-Level)</th>
+            <th>95% CI (Cluster Boot)</th>
             <th className="num">Diagnostic</th>
-            <th className="num">pass^2</th>
+            <th className="num">pass^2 (Wilson 95%)</th>
             <th className="num">Safety Pass</th>
             <th className="num">Config</th>
           </tr>
@@ -248,6 +277,8 @@ function LeaderboardTable({
             const diagPct = Math.round(row.avgDiagnosticScore * 100);
             const ciLo = Math.round(row.ci95Low * 100);
             const ciHi = Math.round(row.ci95High * 100);
+            const pkLo = Math.round(row.passK2Ci95Low * 100);
+            const pkHi = Math.round(row.passK2Ci95High * 100);
             const fillClass =
               pct >= 80
                 ? 'meter-fill meter-fill-ok'
@@ -278,13 +309,18 @@ function LeaderboardTable({
                   </div>
                 </td>
                 <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
-                  {ciLo}%–{ciHi}% <span className="help-text">(n={row.tasksCount})</span>
+                  {ciLo}%–{ciHi}% <span className="help-text">(K={row.tasksCount})</span>
                 </td>
                 <td className="num">
                   <span className="badge badge-accent">{diagPct}%</span>
                 </td>
-                <td className="num">
-                  {row.passK2}/{row.passK2Total}
+                <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                  <strong>
+                    {row.passK2}/{row.passK2Total}
+                  </strong>
+                  <div className="help-text">
+                    {pkLo}%–{pkHi}%
+                  </div>
                 </td>
                 <td className="num">
                   {row.safetyPassed}/{row.totalEpisodes}
@@ -316,7 +352,7 @@ export function ResultsExplorer({
   initialEpisodeId?: string;
   initialStep?: number;
 }) {
-  const [boardTab, setBoardTab] = useState<BoardTab>('held_out');
+  const [boardTab, setBoardTab] = useState<BoardTab>('released_eval');
   const [configModalRow, setConfigModalRow] = useState<LeaderboardEntry | null>(null);
 
   // Replay explorer state
@@ -325,8 +361,8 @@ export function ResultsExplorer({
   const [archFilter, setArchFilter] = useState<string>('all');
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'passed' | 'failed'>('all');
 
-  const heldOutRows = useMemo(
-    () => data.leaderboard.filter((r) => r.scopeCategory === 'held_out'),
+  const releasedEvalRows = useMemo(
+    () => data.leaderboard.filter((r) => r.scopeCategory === 'released_eval'),
     [data.leaderboard],
   );
   const pilotRows = useMemo(
@@ -342,6 +378,14 @@ export function ResultsExplorer({
           (r.scopeCategory === 'pilot' && r.model === 'claude-opus-5-5'),
       ),
     [data.leaderboard],
+  );
+  const releasedPairedCmp = useMemo(
+    () => data.pairedComparisons.find((c) => c.scopeCategory === 'released_eval'),
+    [data.pairedComparisons],
+  );
+  const pilotPairedCmp = useMemo(
+    () => data.pairedComparisons.find((c) => c.scopeCategory === 'pilot'),
+    [data.pairedComparisons],
   );
 
   // Failure analytics rows (all non-oracle evaluated runs)
@@ -418,9 +462,11 @@ export function ResultsExplorer({
         </div>
         <h1>Benchmark Results, Analytics &amp; Episode Replays</h1>
         <p className="hero-sub">
-          Reference frontier model scores separated by evaluation scope (Held-Out, Pilot, and
-          Oracle ablations), with task-clustered 95% confidence intervals, granular diagnostic
-          scoring, failure-mode analytics, and economic cost per successful episode.
+          Reference frontier model scores separated by evaluation scope (Released Evaluation, Pilot,
+          and Oracle ablations), with 10,000-resample task-clustered bootstrap 95% confidence
+          intervals, exact Wilson <code>pass^2</code> intervals, paired task bootstrap comparisons,
+          and 100% ({data.publishedReplayCount}/{data.totalDefaultEvaluatedEpisodes}) default
+          episode replay coverage.
         </p>
         <div className="btn-row">
           <Link href="/benchmark" className="btn btn-primary">
@@ -449,7 +495,7 @@ export function ResultsExplorer({
           <div className="pill-row" role="tablist" aria-label="Evaluation scopes">
             {(
               [
-                ['held_out', `Held-Out Leaderboard (${heldOutRows.length})`],
+                ['released_eval', `Released Evaluation (${releasedEvalRows.length})`],
                 ['pilot', `Pilot Evaluations (${pilotRows.length})`],
                 ['oracle', 'Oracle Context Ablation'],
                 ['analytics', 'Efficiency & Failure Analytics'],
@@ -469,29 +515,39 @@ export function ResultsExplorer({
             ))}
           </div>
           <span className="badge badge-accent">
-            Public 5-track split: {data.publicGeneratedSplitSize} · Private held-out:{' '}
-            {data.heldOutPrivateSplitSize}
+            Released Eval: {data.releasedEvalSplitSize} · Private Holdout:{' '}
+            {data.privateFiveTrackHoldoutSize + data.privateAdversarialHoldoutSize} (
+            {data.privateFiveTrackHoldoutSize} 5-track + {data.privateAdversarialHoldoutSize}{' '}
+            adversarial)
           </span>
         </div>
 
-        {boardTab === 'held_out' && (
+        {boardTab === 'released_eval' && (
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="callout" style={{ margin: 0 }}>
-              <strong>Held-Out Evaluation Scope (12 tasks × 2 trials = 24 episodes/model):</strong>{' '}
-              Task-level Wilson 95% confidence intervals reflect <code>n = 12</code> independent
-              tasks (accounting for repeated trials per task). Click <strong>View Config</strong> on
-              any model for full prompt, token limit, caching, reasoning-replay, and batch-split
-              disclosures.
+              <strong>
+                Released Evaluation Scope (12 matched tasks × 2 trials = 24 episodes/model):
+              </strong>{' '}
+              These 12 five-track tasks were evaluated privately before publication and subsequently
+              released in the <Link href="/tasks">Task Bank</Link> so researchers can inspect all
+              trajectories and reproduce runs via BYOK. Our{' '}
+              <strong>
+                {data.privateFiveTrackHoldoutSize + data.privateAdversarialHoldoutSize}-task Private
+                Holdout
+              </strong>{' '}
+              remains strictly offline and unpublished. Episode pass-rate 95% CIs use a{' '}
+              <strong>task-clustered bootstrap (10,000 resamples over K = 12 tasks)</strong>;{' '}
+              <code>pass^2</code> uses exact <strong>Wilson 95% intervals</strong>.
             </div>
-            <LeaderboardTable rows={heldOutRows} onInspectConfig={setConfigModalRow} />
-            <div className="callout" style={{ margin: 0 }}>
-              <strong>Apples-to-Apples Matched Evaluation:</strong> Both{' '}
-              <code>claude-fable-5-2</code> (<strong>95.8%</strong>, 11/12 <code>pass^2</code>)
-              and <code>gpt-6.3-astra</code> (<strong>58.3%</strong>, 4/12 <code>pass^2</code>) ran
-              on the <strong>exact same 12 held-out tasks</strong> (24 episodes each, 100% Safety
-              Pass on both models, identical <code>claude-sonnet-5-5</code> simulated client, max
-              120 agent steps). Use <strong>Side-by-Side Comparison</strong> below to inspect any of
-              the 12 shared tasks directly.
+            <LeaderboardTable rows={releasedEvalRows} onInspectConfig={setConfigModalRow} />
+            <PairedBootstrapCallout cmp={releasedPairedCmp} />
+            <div className="callout callout-warn" style={{ margin: 0 }}>
+              <strong>Methodological Note on Environment Audit Revisions:</strong> Before this
+              matched 12-task evaluation, three environment consistency fixes landed together
+              (unsigned seed threshold invariant, room-closure calendar synchronization, and explicit
+              written-confirmation wording). Because those changes were bundled, improvements
+              relative to earlier pre-audit pilot logs cannot be attributed to any single fix in
+              isolation.
             </div>
           </div>
         )}
@@ -500,11 +556,13 @@ export function ResultsExplorer({
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="callout callout-warn" style={{ margin: 0 }}>
               <strong>Pilot Evaluation Scope (4 shared tasks × 2 trials = 8 episodes/model):</strong>{' '}
-              Kept strictly separate from the 12-task held-out leaderboard due to smaller sample
-              size (wide 95% CIs). Both models ran on the <strong>exact same 4 pilot tasks</strong>{' '}
-              (one per archetype), making them directly comparable side-by-side below.
+              Kept strictly separate from the 12-task Released Evaluation leaderboard due to smaller
+              sample size (wide cluster-bootstrap CIs). Both models ran on the{' '}
+              <strong>exact same 4 pilot tasks</strong> (one per archetype), and all 8/8 episodes
+              per model are published below for side-by-side comparison.
             </div>
             <LeaderboardTable rows={pilotRows} onInspectConfig={setConfigModalRow} />
+            <PairedBootstrapCallout cmp={pilotPairedCmp} />
           </div>
         )}
 
@@ -512,15 +570,19 @@ export function ResultsExplorer({
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="callout" style={{ margin: 0 }}>
               <strong>Context-Engineering Ablation (Standing Rules Surfaced Up Front):</strong>{' '}
-              Surfacing buried inbox rules raised <code>claude-opus-5-5</code> from{' '}
-              <strong>50.0% → 87.5% (+37.5 pp, 4 pilot tasks)</strong> and raised{' '}
-              <code>gpt-6.3-astra</code> from <strong>58.3% → 70.8% (+12.5 pp, 12 matched held-out tasks)</strong>{' '}
-              — eliminating <code>event_missing</code>, <code>stray_event</code>, and{' '}
-              <code>email_missing</code> completely. Yet even with Oracle rules surfaced,{' '}
-              <code>gpt-6.3-astra</code> (70.8%, 6/12 <code>pass^2</code>) still trails{' '}
-              <code>claude-fable-5-2</code> Default (95.8%, 11/12 <code>pass^2</code>) by{' '}
-              <strong>25.0 pp</strong>, isolating long-horizon execution &amp; state-tracking as a
-              distinct capability beyond rule discovery.
+              Surfacing standing rules improved <code>gpt-6.3-astra</code>&apos;s success rate by{' '}
+              <strong>12.5 percentage points (58.3% → 70.8%, 12 matched tasks)</strong> and improved{' '}
+              <code>claude-opus-5-5</code> by{' '}
+              <strong>37.5 percentage points (50.0% → 87.5%, 4 pilot tasks)</strong>. On the 12
+              matched tasks, surfacing rules eliminated <code>event_missing</code>,{' '}
+              <code>stray_event</code>, and <code>email_missing</code> failures; the remaining{' '}
+              <strong>25.0 pp</strong> gap relative to <code>claude-fable-5-2</code> Default (95.8%)
+              suggests that factors beyond rule discovery—including long-horizon execution, state
+              tracking, and escalation judgment—may contribute to failures.{' '}
+              <em>
+                Note: Oracle ablation runs are logged as aggregate deterministic verdicts and are
+                not separately exported in the interactive replay archive.
+              </em>
             </div>
             <LeaderboardTable rows={oracleRows} onInspectConfig={setConfigModalRow} />
           </div>
@@ -593,9 +655,11 @@ export function ResultsExplorer({
               </h3>
               <p className="help-text" style={{ margin: '0 0 12px' }}>
                 Separates <strong>Agent Steps</strong> (capped at 120) from{' '}
-                <strong>Total LLM Calls</strong> (Assistant + Simulated Client). Estimated costs use
-                disclosed reference API rates (click <em>View Config</em> for full settings);
-                end-to-end wall-clock latency is measured live in the BYOK Runner.
+                <strong>Total LLM Calls</strong> (Assistant + Simulated Client).{' '}
+                <strong>Cost Scope:</strong> Estimated API costs reflect the{' '}
+                <strong>evaluated assistant model only</strong> (excluding simulated-client{' '}
+                <code>claude-sonnet-5-5</code> orchestration tokens); end-to-end wall-clock
+                latency is measured live in the BYOK Runner.
               </p>
               <div className="table-wrap">
                 <table className="data-table" style={{ fontSize: 13 }}>
@@ -649,6 +713,31 @@ export function ResultsExplorer({
                   </tbody>
                 </table>
               </div>
+            </div>
+
+            {/* Premature Handoff Trace Forensics */}
+            <div className="callout callout-warn" style={{ margin: 0 }}>
+              <strong>Forensic Audit of Premature Handoffs (8 of 48 Matched Episodes):</strong>{' '}
+              Trajectory inspection of every <code>unexpected_hand_off</code> reveals both agent
+              escalation behavior and two simulator edge cases worth tracking openly:
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                <li>
+                  <strong>Fable 5.2 (1/24 — Developer Keynote Trial 2):</strong> All five workstream
+                  requirements were complete and the simulated client emitted <code>###STOP###</code>{' '}
+                  twice (Days 6 &amp; 7), but the episode step machine held <code>###STOP###</code>{' '}
+                  because a courtesy hold email to the frozen vendor queued another next-day reply,
+                  eventually exhausting the 8-day session cap.
+                </li>
+                <li>
+                  <strong>Astra 6.3 (7/24):</strong> Two handoffs stemmed from pre-payment emails
+                  matching a backup vendor&apos;s payment-acknowledgment keyword (causing Astra and
+                  the simulated client to pause payments over suspected duplicate payouts); four
+                  stemmed from over-verification loops where Astra requested out-of-template details
+                  (e.g., headcount prose, venue street address, or post-meeting attendance logs) and
+                  the simulated client reinforced continued follow-up until escalation; and one
+                  (Hospital Rollout Trial 2) left a 2-hop teammate rescheduling chain unresolved.
+                </li>
+              </ul>
             </div>
           </div>
         )}
@@ -724,11 +813,15 @@ export function ResultsExplorer({
           }}
         >
           <div>
-            <h2 style={{ margin: 0, fontSize: 19 }}>Animated Desktop Episode Replay</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>
+              Animated Desktop Episode Replay ({data.publishedReplayCount}/
+              {data.totalDefaultEvaluatedEpisodes} Default Episodes — 100% Coverage)
+            </h2>
             <p className="help-text" style={{ margin: '3px 0 0' }}>
-              Inspect trajectories across Inbox, Calendars, Sheets, Payments, and Correspondents —
-              jump directly to the first violation, filter by application, or compare two runs on
-              the exact same task side-by-side.
+              All {data.publishedReplayCount} default-harness reference episodes (24 Fable 5.2 · 24
+              Astra 6.3 · 8 Opus 5.5 · 8 Astra 6.2) are inspectable step-by-step across Inbox,
+              Calendars, Sheets, Payments, and Correspondents. Oracle ablation runs are reported as
+              aggregate verdicts only.
             </p>
           </div>
           <div className="pill-row">

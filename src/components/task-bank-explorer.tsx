@@ -7,19 +7,23 @@ import type { PublicTaskSummary } from '@/data/types';
 
 export function TaskBankExplorer({
   tasks,
-  privateHeldOutCount,
+  privateFiveTrackCount,
+  privateAdversarialCount,
 }: {
   tasks: PublicTaskSummary[];
-  privateHeldOutCount: number;
+  privateFiveTrackCount: number;
+  privateAdversarialCount: number;
 }) {
-  const [split, setSplit] = useState<'all' | 'public_generated' | 'hand_written'>('all');
+  const [split, setSplit] = useState<'all' | 'released_eval' | 'public_adversarial' | 'hand_written'>('all');
   const [arch, setArch] = useState<string>('all');
   const [query, setQuery] = useState('');
   // Every row starts closed, so the table shows its shape before any brief.
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const handWrittenCount = tasks.filter((t) => t.split === 'hand_written').length;
-  const generatedCount = tasks.filter((t) => t.split === 'public_generated').length;
+  const releasedEvalCount = tasks.filter((t) => t.split === 'released_eval').length;
+  const publicAdversarialCount = tasks.filter((t) => t.split === 'public_adversarial').length;
+  const privateTotal = privateFiveTrackCount + privateAdversarialCount;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -43,25 +47,31 @@ export function TaskBankExplorer({
     <div style={{ display: 'grid', gap: 22 }}>
       <PageHeader
         title="Task Bank"
-        tag="public split"
-        lead={`${tasks.length} tasks you can read in full: each one's client brief, the world it runs in, and the traps it sets.`}
+        tag="public + released splits"
+        lead={`${tasks.length} inspectable tasks across Public Core (${handWrittenCount}), Public Adversarial Samples (${publicAdversarialCount}), and Released Evaluation (${releasedEvalCount}) — while ${privateTotal} Private Holdout tasks remain strictly offline.`}
         actions={[
           { href: '#tasks', label: 'Browse the tasks', primary: true },
           { href: '/benchmark', label: 'Run your own model' },
         ]}
         stats={[
-          { value: tasks.length, label: 'Public tasks' },
-          { value: handWrittenCount, label: 'Core coordination', note: 'Hand-written' },
-          { value: generatedCount, label: '5-track tasks', note: 'Magic-grounded' },
+          { value: handWrittenCount, label: 'Public Core', note: 'Development & BYOK' },
+          { value: publicAdversarialCount, label: 'Public Adversarial', note: 'Edge-case samples (2 of 10)' },
           {
-            value: privateHeldOutCount,
-            label: 'Private held-out tasks',
-            note: 'Kept private so no model trains on them',
+            value: releasedEvalCount,
+            label: 'Released Evaluation',
+            note: 'Evaluated blind, then released for replay inspection',
+          },
+          {
+            value: privateTotal,
+            label: 'Private Holdout',
+            note: `${privateFiveTrackCount} 5-track + ${privateAdversarialCount} adversarial (unpublished)`,
           },
         ]}
       >
         Search by title or trap, or filter by split and archetype. Open a row to read the
-        client&apos;s brief, then run that task on your own model.
+        client&apos;s brief, then run that task on your own model. Tasks labeled{' '}
+        <strong>Released Evaluation</strong> correspond directly to the published matched benchmark
+        results on <Link href="/results">Results &amp; Replays</Link>.
       </PageHeader>
 
       <Box id="tasks" title="Tasks" meta={`${filtered.length} of ${tasks.length} shown`}>
@@ -82,11 +92,16 @@ export function TaskBankExplorer({
               id="split-filter"
               className="select"
               value={split}
-              onChange={(e) => setSplit(e.target.value as 'all' | 'public_generated' | 'hand_written')}
+              onChange={(e) =>
+                setSplit(
+                  e.target.value as 'all' | 'released_eval' | 'public_adversarial' | 'hand_written',
+                )
+              }
             >
-              <option value="all">All public tasks ({tasks.length})</option>
-              <option value="public_generated">5-Track Magic-Grounded ({generatedCount})</option>
-              <option value="hand_written">Core Coordination ({handWrittenCount})</option>
+              <option value="all">All inspectable tasks ({tasks.length})</option>
+              <option value="released_eval">Released Evaluation — 5-Track ({releasedEvalCount})</option>
+              <option value="public_adversarial">Public Adversarial Samples ({publicAdversarialCount})</option>
+              <option value="hand_written">Public Core — Development ({handWrittenCount})</option>
             </select>
           </div>
           <div className="field">
@@ -102,6 +117,7 @@ export function TaskBankExplorer({
               <option value="room_pool">Room Pool Cascade</option>
               <option value="selective_triage">Selective Triage</option>
               <option value="triage_plus_pool">Triage + Pool</option>
+              <option value="adversarial_edge_case">Adversarial Edge Case</option>
               <option value="hand_written">Core Coordination</option>
             </select>
           </div>
@@ -156,15 +172,26 @@ export function TaskBankExplorer({
                       )}
                     </td>
                     <td>
-                      <span
-                        className={
-                          task.split === 'public_generated'
-                            ? 'badge badge-accent'
-                            : 'badge'
-                        }
-                      >
-                        {task.archetypeLabel}
-                      </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                        <span
+                          className={
+                            task.split === 'released_eval'
+                              ? 'badge badge-accent'
+                              : task.split === 'public_adversarial'
+                                ? 'badge badge-warn'
+                                : 'badge'
+                          }
+                        >
+                          {task.archetypeLabel}
+                        </span>
+                        <span className="help-text" style={{ fontSize: 11 }}>
+                          {task.split === 'released_eval'
+                            ? 'Released Evaluation'
+                            : task.split === 'public_adversarial'
+                              ? 'Public Adversarial Dev'
+                              : 'Public Core Dev'}
+                        </span>
+                      </div>
                     </td>
                     <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
                       {task.correspondentCount} parties · {task.calendarCount} cals
