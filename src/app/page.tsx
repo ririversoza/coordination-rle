@@ -694,7 +694,7 @@ cd coordination-rle && npm install && npm run rescore`}</code>
                 episodes/model), <code>claude-fable-5-2</code> solved 46/48 (95.8%, 22/24{' '}
                 <code>pass^2</code>, 47/48 Safety) vs. <code>gpt-6.3-astra</code> at 34/48 (70.8%,
                 13/24 <code>pass^2</code>, 46/48 Safety; Δ = +25.0 pp, exact permutation{' '}
-                <code>p = 0.0054</code>, Holm-adjusted <code>p = 0.0108</code>) vs.{' '}
+                <code>p = 0.0054</code>, Holm-adjusted <code>p = 0.0107</code>) vs.{' '}
                 <code>claude-opus-5-5</code> at 21/48 (43.8%, 7/24 <code>pass^2</code>, 27/48
                 Safety; vs. Fable <code>p_adj &lt; 0.0001</code>, vs. Astra{' '}
                 <code>p_adj = 0.0458</code>). On the 10-task Adversarial Suite (20 episodes/model),
