@@ -29,7 +29,14 @@ import { LEAN_POLICY } from '../src/lib/rle/coordination/policy';
 import { PUBLIC_ADVERSARIAL_TASKS } from '../src/lib/rle/coordination/public-adversarial-tasks';
 import type { CoordinationTask } from '../src/lib/rle/coordination/types';
 import type { EpisodeState, Message, Verdict } from '../src/lib/rle/core/types';
-import { clusterBootstrapCi95, pairedTaskBootstrapDiff, wilsonCi95 } from '../src/lib/stats';
+import {
+  BOOTSTRAP_CONVENTION,
+  BOOTSTRAP_RESAMPLES,
+  BOOTSTRAP_SEED,
+  clusterBootstrapCi95,
+  pairedTaskBootstrapDiff,
+  wilsonCi95,
+} from '../src/lib/stats';
 
 interface ExportedTrial {
   trial: number;
@@ -549,7 +556,7 @@ function processModelFile(
       passRate,
       ci95Low: clusterCi.low,
       ci95High: clusterCi.high,
-      ciMethod: 'Task-clustered bootstrap (10,000 resamples over independent tasks)',
+      ciMethod: BOOTSTRAP_CONVENTION,
       passK2,
       passK2Total: filteredResults.length,
       passK2Ci95Low: passK2Ci.low,
@@ -656,7 +663,7 @@ function main() {
     passRate: 7 / 8,
     ci95Low: opusOracleClusterCi.low,
     ci95High: opusOracleClusterCi.high,
-    ciMethod: 'Task-clustered bootstrap (10,000 resamples over independent tasks)',
+    ciMethod: BOOTSTRAP_CONVENTION,
     passK2: 3,
     passK2Total: 4,
     passK2Ci95Low: opusOraclePassK2Ci.low,
@@ -748,7 +755,7 @@ function main() {
     passRate: 17 / 24,
     ci95Low: astraOracleClusterCi.low,
     ci95High: astraOracleClusterCi.high,
-    ciMethod: 'Task-clustered bootstrap (10,000 resamples over independent tasks)',
+    ciMethod: BOOTSTRAP_CONVENTION,
     passK2: 6,
     passK2Total: 12,
     passK2Ci95Low: astraOraclePassK2Ci.low,
@@ -885,13 +892,16 @@ function main() {
       modelA: 'claude-fable-5-2',
       modelB: 'gpt-6.3-astra',
       matchedTasks: fableVsAstra.matchedTasks,
+      nonZeroPairs: fableVsAstra.nonZeroPairs,
       passRateA: fable.entry.passRate,
       passRateB: astra63.entry.passRate,
       diff: fableVsAstra.diff,
       ci95Low: fableVsAstra.ci95Low,
       ci95High: fableVsAstra.ci95High,
       pTwoSided: fableVsAstra.pTwoSided,
+      pMethod: fableVsAstra.pMethod,
       resamples: fableVsAstra.resamples,
+      bootstrapSeed: fableVsAstra.bootstrapSeed,
     },
     {
       id: 'fable-vs-astra63-adversarial',
@@ -900,13 +910,16 @@ function main() {
       modelA: 'claude-fable-5-2',
       modelB: 'gpt-6.3-astra',
       matchedTasks: fableVsAstraAdv.matchedTasks,
+      nonZeroPairs: fableVsAstraAdv.nonZeroPairs,
       passRateA: fableAdv.entry.passRate,
       passRateB: astraAdv.entry.passRate,
       diff: fableVsAstraAdv.diff,
       ci95Low: fableVsAstraAdv.ci95Low,
       ci95High: fableVsAstraAdv.ci95High,
       pTwoSided: fableVsAstraAdv.pTwoSided,
+      pMethod: fableVsAstraAdv.pMethod,
       resamples: fableVsAstraAdv.resamples,
+      bootstrapSeed: fableVsAstraAdv.bootstrapSeed,
     },
     {
       id: 'opus-vs-astra62-pilot',
@@ -915,13 +928,16 @@ function main() {
       modelA: 'claude-opus-5-5',
       modelB: 'gpt-6.2-astra',
       matchedTasks: opusVsAstra62.matchedTasks,
+      nonZeroPairs: opusVsAstra62.nonZeroPairs,
       passRateA: opus.entry.passRate,
       passRateB: astra62.entry.passRate,
       diff: opusVsAstra62.diff,
       ci95Low: opusVsAstra62.ci95Low,
       ci95High: opusVsAstra62.ci95High,
       pTwoSided: opusVsAstra62.pTwoSided,
+      pMethod: opusVsAstra62.pMethod,
       resamples: opusVsAstra62.resamples,
+      bootstrapSeed: opusVsAstra62.bootstrapSeed,
     },
   ];
 
@@ -973,6 +989,12 @@ function main() {
     rewardVersion: 5,
     policyVersion: 1,
     generatorVersion: 3,
+    bootstrapSeed: BOOTSTRAP_SEED,
+    bootstrapResamples: BOOTSTRAP_RESAMPLES,
+    bootstrapPercentileConvention: BOOTSTRAP_CONVENTION,
+    releasedEvalEngineRev: 'ee442e5b (reward v5 · policy v1 · turnRule 2)',
+    adversarialEngineRev: '89bc2538 (holdsStop + payment-ack ledger gate)',
+    openEngineGraderRev: '7116a6af (hyphen normalization + adv_10 report fix)',
     totalGeneratedBankSize: cleanPublicTasks.length + 100 + PUBLIC_ADVERSARIAL_TASKS.length + 8,
     releasedEvalSplitSize: cleanPublicTasks.length,
     publicAdversarialSplitSize: PUBLIC_ADVERSARIAL_TASKS.length,

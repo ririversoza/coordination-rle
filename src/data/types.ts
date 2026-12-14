@@ -171,13 +171,17 @@ export interface PairedComparison {
   modelA: string;
   modelB: string;
   matchedTasks: number;
+  nonZeroPairs: number;
   passRateA: number;
   passRateB: number;
   diff: number;
   ci95Low: number;
   ci95High: number;
+  /** Exact two-sided paired sign-flip permutation p-value. */
   pTwoSided: number;
+  pMethod: string;
   resamples: number;
+  bootstrapSeed: number;
 }
 
 export interface AdversarialScenarioRow {
@@ -197,6 +201,13 @@ export interface ReferenceBenchmarkData {
   rewardVersion: number;
   policyVersion: number;
   generatorVersion: number;
+  /** Disclosed deterministic bootstrap & engine provenance identifiers. */
+  bootstrapSeed: number;
+  bootstrapResamples: number;
+  bootstrapPercentileConvention: string;
+  releasedEvalEngineRev: string;
+  adversarialEngineRev: string;
+  openEngineGraderRev: string;
   /** Total published + unpublished five-track + adversarial scenarios in the bank. */
   totalGeneratedBankSize: number;
   /** Released reference evaluation tasks evaluated blind prior to publication (12). */

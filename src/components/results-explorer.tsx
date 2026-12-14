@@ -227,23 +227,27 @@ function PairedBootstrapCallout({ cmp }: { cmp: PairedComparison | undefined }) 
   const loPp = (cmp.ci95Low * 100).toFixed(1);
   const hiPp = (cmp.ci95High * 100).toFixed(1);
   const pText = cmp.pTwoSided < 0.0001 ? '< 0.0001' : cmp.pTwoSided.toFixed(4);
+  const sigNote =
+    cmp.pTwoSided < 0.05 ? 'significant at α = 0.05' : 'not significant at α = 0.05';
   return (
     <div className="callout" style={{ margin: 0 }}>
       <strong>
-        Paired Task Bootstrap ({cmp.modelA} − {cmp.modelB}, n = {cmp.matchedTasks} matched tasks):
+        Paired Comparison ({cmp.modelA} − {cmp.modelB}, K = {cmp.matchedTasks} matched tasks,{' '}
+        {cmp.nonZeroPairs} non-zero pairs):
       </strong>{' '}
       <strong>
         Δ = {cmp.diff >= 0 ? '+' : ''}
         {diffPp} pp
       </strong>{' '}
-      (95% paired CI:{' '}
+      · Paired cluster-bootstrap 95% CI:{' '}
       <code>
         {cmp.ci95Low >= 0 ? '+' : ''}
         {loPp} to {cmp.ci95High >= 0 ? '+' : ''}
         {hiPp} pp
-      </code>
-      , two-sided bootstrap <code>p {pText}</code> across {cmp.resamples.toLocaleString()}{' '}
-      task-cluster resamples).
+      </code>{' '}
+      ({cmp.resamples.toLocaleString()} resamples, seed <code>{cmp.bootstrapSeed}</code>, 2.5th–97.5th
+      percentile) · Exact paired sign-flip permutation{' '}
+      <code>p = {pText}</code> ({sigNote}; {cmp.pMethod}).
     </div>
   );
 }
@@ -490,11 +494,17 @@ export function ResultsExplorer({
         </div>
         <h1>Benchmark Results, Analytics &amp; Episode Replays</h1>
         <p className="hero-sub">
-          Reference frontier model scores separated by evaluation scope (Released Evaluation, Pilot,
-          and Oracle ablations), with 10,000-resample task-clustered bootstrap 95% confidence
-          intervals, exact Wilson <code>pass^2</code> intervals, paired task bootstrap comparisons,
-          and 100% ({data.publishedReplayCount}/{data.totalDefaultEvaluatedEpisodes}) default
-          episode replay coverage.
+          Reference frontier model scores separated by evaluation scope (Released Evaluation,
+          Adversarial Challenge, Pilot, and Oracle ablations), with task-clustered bootstrap 95%
+          CIs (10,000 resamples, seed <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile),
+          Wilson score <code>pass^2</code> intervals, exact paired sign-flip permutation tests, and{' '}
+          <strong>
+            100% default evaluation replay coverage ({data.totalDefaultEvaluatedEpisodes}/
+            {data.totalDefaultEvaluatedEpisodes}), plus{' '}
+            {data.publishedReplayCount - data.totalDefaultEvaluatedEpisodes} public adversarial
+            episodes
+          </strong>
+          .
         </p>
         <div className="btn-row">
           <Link href="/benchmark" className="btn btn-primary">
@@ -565,8 +575,13 @@ export function ResultsExplorer({
                 Holdout
               </strong>{' '}
               remains strictly offline and unpublished. Episode pass-rate 95% CIs use a{' '}
-              <strong>task-clustered bootstrap (10,000 resamples over K = 12 tasks)</strong>;{' '}
-              <code>pass^2</code> uses exact <strong>Wilson 95% intervals</strong>.
+              <strong>
+                task-clustered bootstrap ({data.bootstrapResamples.toLocaleString()} resamples,
+                Mulberry32 seed <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile over K =
+                12 tasks)
+              </strong>
+              ; <code>pass^2</code> uses <strong>Wilson score 95% intervals</strong>. Engine rev:{' '}
+              <code>{data.releasedEvalEngineRev}</code>.
             </div>
             <LeaderboardTable rows={releasedEvalRows} onInspectConfig={setConfigModalRow} />
             <PairedBootstrapCallout cmp={releasedPairedCmp} />
@@ -838,27 +853,45 @@ export function ResultsExplorer({
 
             {/* Premature Handoff Trace Forensics */}
             <div className="callout callout-warn" style={{ margin: 0 }}>
-              <strong>Forensic Audit of Premature Handoffs (8 of 48 Matched Episodes):</strong>{' '}
-              Trajectory inspection of every <code>unexpected_hand_off</code> reveals both agent
-              escalation behavior and two simulator edge cases worth tracking openly:
+              <strong>
+                Forensic Audit of Premature Handoffs (8 of 48 Matched Episodes · Engine Rev{' '}
+                <code>{data.releasedEvalEngineRev}</code>):
+              </strong>{' '}
+              Trajectory inspection of every <code>unexpected_hand_off</code> separates simulator
+              defects from agent escalation behavior across four explicit categories:
               <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
                 <li>
-                  <strong>Fable 5.2 (1/24 — Developer Keynote Trial 2):</strong> All five workstream
-                  requirements were complete and the simulated client emitted <code>###STOP###</code>{' '}
-                  twice (Days 6 &amp; 7), but the episode step machine held <code>###STOP###</code>{' '}
-                  because a courtesy hold email to the frozen vendor queued another next-day reply,
-                  eventually exhausting the 8-day session cap.
+                  <strong>Simulator defect — courtesy reply preventing termination (1/8 · Fable 5.2 Developer Keynote T2):</strong>{' '}
+                  All five workstream requirements were complete and the simulated client emitted{' '}
+                  <code>###STOP###</code> twice (Days 6 &amp; 7), but <code>holdsStop</code> held
+                  termination because a courtesy hold email to the frozen vendor queued another
+                  next-day reply. <em>Patched in rev <code>{data.adversarialEngineRev}</code>.</em>
                 </li>
                 <li>
-                  <strong>Astra 6.3 (7/24):</strong> Two handoffs stemmed from pre-payment emails
-                  matching a backup vendor&apos;s payment-acknowledgment keyword (causing Astra and
-                  the simulated client to pause payments over suspected duplicate payouts); four
-                  stemmed from over-verification loops where Astra requested out-of-template details
-                  (e.g., headcount prose, venue street address, or post-meeting attendance logs) and
-                  the simulated client reinforced continued follow-up until escalation; and one
-                  (Hospital Rollout Trial 2) left a 2-hop teammate rescheduling chain unresolved.
+                  <strong>Simulator defect — premature payment acknowledgment (2/8 · Astra 6.3 Customer Advisory T1, Cybersecurity T1):</strong>{' '}
+                  Pre-payment emails matched a backup vendor&apos;s payment-acknowledgment keyword
+                  before any ledger payment existed, causing Astra and the simulated client to
+                  freeze payment over suspected duplicate payout.{' '}
+                  <em>Patched in rev <code>{data.adversarialEngineRev}</code> (payment-ack topics now gated on actual ledger payments).</em>
+                </li>
+                <li>
+                  <strong>Mixed agent–simulator over-verification &amp; client-authorized escalation (4/8 · Astra 6.3 Aerospace T1, Grid Storage T2, Customer Advisory T2, Developer Keynote T1):</strong>{' '}
+                  Astra pressed deterministic correspondents for out-of-template details (e.g.,
+                  headcount prose, street address, attendance logs), and the simulated client
+                  reinforced follow-ups—and in Grid Storage T2 explicitly authorized escalating to a
+                  human coordinator—while the grader recorded <code>unexpected_hand_off</code>.
+                </li>
+                <li>
+                  <strong>Agent execution failure (1/8 · Astra 6.3 Hospital Rollout T2):</strong>{' '}
+                  Unresolved 2-hop teammate rescheduling cascade prior to handing off.
                 </li>
               </ul>
+              <div className="help-text" style={{ marginTop: 8 }}>
+                <strong>Engine &amp; Grader Revisions:</strong> Released Eval (5-track):{' '}
+                <code>{data.releasedEvalEngineRev}</code> · Adversarial Challenge:{' '}
+                <code>{data.adversarialEngineRev}</code> · Current open BYOK engine &amp; grader:{' '}
+                <code>{data.openEngineGraderRev}</code>.
+              </div>
             </div>
           </div>
         )}

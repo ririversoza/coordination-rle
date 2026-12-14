@@ -335,10 +335,18 @@ export function buildScenes(days: readonly (readonly Message[])[], initialNames:
       }
       uses.forEach((use, useIdx) => {
         const result = resultOf(messages[index + 1], use.id);
-        if (result === undefined) return;
         if (use.name === 'message_client') {
           const msg = str(use.input.message);
-          if (msg) scenes.push({ kind: 'say', text: msg });
+          // Terminal message_client turns end the episode when the client emits ###STOP###,
+          // so no tool_result block is appended afterward. Always emit the assistant's message
+          // so the closing report is visible in the replay viewer.
+          if (msg) {
+            scenes.push(
+              useIdx === 0 && text
+                ? { kind: 'say', text: msg, aside: text }
+                : { kind: 'say', text: msg },
+            );
+          }
           if (result && !result.startsWith('Error:')) {
             scenes.push({
               kind: 'client',
@@ -348,6 +356,7 @@ export function buildScenes(days: readonly (readonly Message[])[], initialNames:
           }
           return;
         }
+        if (result === undefined) return;
         const scene =
           use.name === INVALID_CALL
             ? ({ kind: 'other', tool: use.name, args: use.input as Json, result } as Scene)

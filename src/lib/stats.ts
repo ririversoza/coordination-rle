@@ -3,25 +3,35 @@
 // Because multiple trials on the same task share identical world structure, traps, and
 // difficulty, treating episodes as independent Bernoulli trials understates uncertainty.
 // We therefore compute:
-//   1. Non-parametric cluster bootstrap (10,000 resamples over independent tasks) for
-//      episode pass rates.
-//   2. Exact Wilson score 95% intervals for task-level binary `pass^k` rates (where each
-//      task is genuinely one independent Bernoulli trial).
-//   3. Paired task-cluster bootstrap (10,000 resamples over matched task pairs) for
-//      head-to-head model differences (Δ pass rate, 95% CI, two-sided bootstrap p-value).
+//   1. Non-parametric task-clustered bootstrap (10,000 resamples, Mulberry32 seed 20261214,
+//      2.5th–97.5th percentile) for episode pass-rate 95% CIs.
+//   2. Wilson score 95% intervals for task-level binary `pass^k` rates (where each task is
+//      one independent Bernoulli outcome).
+//   3. Paired task-cluster bootstrap (10,000 resamples) for head-to-head Δ 95% CIs, paired
+//      with an EXACT paired sign-flip permutation test (full 2^M enumeration for M <= 20
+//      non-zero task pairs) for two-sided null-hypothesis p-values.
+
+export const BOOTSTRAP_SEED = 20261214;
+export const BOOTSTRAP_RESAMPLES = 10_000;
+export const BOOTSTRAP_CONVENTION =
+  'Task-clustered bootstrap (10,000 resamples, Mulberry32 seed 20261214, 2.5th–97.5th percentile)';
 
 export interface ConfidenceInterval {
   low: number;
   high: number;
 }
 
-export interface PairedBootstrapResult {
+export interface PairedComparisonStats {
   diff: number;
   ci95Low: number;
   ci95High: number;
+  /** Exact two-sided paired sign-flip permutation p-value (full 2^M enumeration for M <= 20). */
   pTwoSided: number;
+  pMethod: string;
   matchedTasks: number;
+  nonZeroPairs: number;
   resamples: number;
+  bootstrapSeed: number;
 }
 
 /** Deterministic Mulberry32 PRNG so bootstrap intervals are 100% reproducible. */
@@ -42,7 +52,7 @@ function quantile(sorted: readonly number[], q: number): number {
 }
 
 /**
- * Exact Wilson score 95% confidence interval for independent binary outcomes
+ * Wilson score 95% confidence interval for independent binary outcomes
  * (used for task-level `pass^2`, where each task contributes one independent Bernoulli outcome).
  */
 export function wilsonCi95(successes: number, total: number): ConfidenceInterval {
@@ -66,13 +76,12 @@ export function wilsonCi95(successes: number, total: number): ConfidenceInterval
  */
 export function clusterBootstrapCi95(
   taskTrials: readonly (readonly number[])[],
-  resamples = 10_000,
-  seed = 20261214,
+  resamples = BOOTSTRAP_RESAMPLES,
+  seed = BOOTSTRAP_SEED,
 ): ConfidenceInterval {
   const k = taskTrials.length;
   if (k === 0) return { low: 0, high: 0 };
 
-  // Compute per-task pass counts and trial counts once for fast inner loop.
   const taskPassed = taskTrials.map((t) => t.reduce((a, b) => a + b, 0));
   const taskTotal = taskTrials.map((t) => t.length);
   const rand = mulberry32(seed);
@@ -97,19 +106,86 @@ export function clusterBootstrapCi95(
 }
 
 /**
- * Paired task-cluster bootstrap for comparing Model A minus Model B on the exact same
- * matched tasks. Resamples matched task pairs together to account for task difficulty
- * covariance and repeated trials within each task.
+ * Exact two-sided paired sign-flip permutation test over per-task differences d_i = mean_A(i) - mean_B(i).
+ * Under the null hypothesis of exchangeability between Model A and Model B within each matched task,
+ * all 2^K sign assignments are equally likely. Flipping zero differences does not change the test
+ * statistic, so enumerating all 2^M sign assignments over the M non-zero pairs yields the exact
+ * two-sided p-value identical to full 2^K enumeration (for M <= 20; deterministic Monte Carlo above 20).
+ */
+export function exactPairedSignFlipPValue(
+  taskDiffs: readonly number[],
+  fallbackSeed = BOOTSTRAP_SEED,
+): { pTwoSided: number; nonZeroPairs: number; method: string } {
+  const eps = 1e-12;
+  const nonZero = taskDiffs.filter((d) => Math.abs(d) > eps);
+  const m = nonZero.length;
+  if (m === 0) {
+    return {
+      pTwoSided: 1,
+      nonZeroPairs: 0,
+      method: 'Exact paired sign-flip permutation (0 non-zero task pairs)',
+    };
+  }
+
+  const obsAbsSum = Math.abs(nonZero.reduce((a, b) => a + b, 0));
+
+  if (m <= 20) {
+    const total = 1 << m;
+    let extreme = 0;
+    for (let mask = 0; mask < total; mask += 1) {
+      let sum = 0;
+      for (let i = 0; i < m; i += 1) {
+        sum += (mask & (1 << i)) !== 0 ? nonZero[i]! : -nonZero[i]!;
+      }
+      if (Math.abs(sum) >= obsAbsSum - eps) extreme += 1;
+    }
+    return {
+      pTwoSided: extreme / total,
+      nonZeroPairs: m,
+      method: `Exact paired sign-flip permutation (2^${m} = ${total.toLocaleString()} enumerations)`,
+    };
+  }
+
+  const perms = 100_000;
+  const rand = mulberry32(fallbackSeed);
+  let extreme = 0;
+  for (let b = 0; b < perms; b += 1) {
+    let sum = 0;
+    for (let i = 0; i < m; i += 1) {
+      sum += rand() < 0.5 ? nonZero[i]! : -nonZero[i]!;
+    }
+    if (Math.abs(sum) >= obsAbsSum - eps) extreme += 1;
+  }
+  return {
+    pTwoSided: (extreme + 1) / (perms + 1),
+    nonZeroPairs: m,
+    method: `Monte Carlo paired sign-flip permutation (${perms.toLocaleString()} draws)`,
+  };
+}
+
+/**
+ * Paired task-cluster bootstrap 95% CI + exact paired sign-flip permutation p-value
+ * for comparing Model A minus Model B on the exact same matched tasks.
  */
 export function pairedTaskBootstrapDiff(
   taskTrialsA: readonly (readonly number[])[],
   taskTrialsB: readonly (readonly number[])[],
-  resamples = 10_000,
-  seed = 20261214,
-): PairedBootstrapResult {
+  resamples = BOOTSTRAP_RESAMPLES,
+  seed = BOOTSTRAP_SEED,
+): PairedComparisonStats {
   const k = Math.min(taskTrialsA.length, taskTrialsB.length);
   if (k === 0) {
-    return { diff: 0, ci95Low: 0, ci95High: 0, pTwoSided: 1, matchedTasks: 0, resamples };
+    return {
+      diff: 0,
+      ci95Low: 0,
+      ci95High: 0,
+      pTwoSided: 1,
+      pMethod: 'Exact paired sign-flip permutation (0 tasks)',
+      matchedTasks: 0,
+      nonZeroPairs: 0,
+      resamples,
+      bootstrapSeed: seed,
+    };
   }
 
   const passedA = taskTrialsA.slice(0, k).map((t) => t.reduce((a, b) => a + b, 0));
@@ -117,14 +193,18 @@ export function pairedTaskBootstrapDiff(
   const passedB = taskTrialsB.slice(0, k).map((t) => t.reduce((a, b) => a + b, 0));
   const totalB = taskTrialsB.slice(0, k).map((t) => t.length);
 
+  const taskDiffs = Array.from({ length: k }, (_, i) => {
+    const meanA = totalA[i]! > 0 ? passedA[i]! / totalA[i]! : 0;
+    const meanB = totalB[i]! > 0 ? passedB[i]! / totalB[i]! : 0;
+    return meanA - meanB;
+  });
+
   const obsA = passedA.reduce((a, b) => a + b, 0) / Math.max(1, totalA.reduce((a, b) => a + b, 0));
   const obsB = passedB.reduce((a, b) => a + b, 0) / Math.max(1, totalB.reduce((a, b) => a + b, 0));
   const obsDiff = obsA - obsB;
 
   const rand = mulberry32(seed);
   const diffs = new Array<number>(resamples);
-  let leZero = 0;
-  let geZero = 0;
 
   for (let b = 0; b < resamples; b += 1) {
     let pA = 0;
@@ -138,20 +218,21 @@ export function pairedTaskBootstrapDiff(
       pB += passedB[pick]!;
       nB += totalB[pick]!;
     }
-    const d = (nA > 0 ? pA / nA : 0) - (nB > 0 ? pB / nB : 0);
-    diffs[b] = d;
-    if (d <= 0) leZero += 1;
-    if (d >= 0) geZero += 1;
+    diffs[b] = (nA > 0 ? pA / nA : 0) - (nB > 0 ? pB / nB : 0);
   }
 
   diffs.sort((a, b) => a - b);
-  const pTwoSided = Math.min(1, (2 * Math.min(leZero, geZero)) / resamples);
+  const perm = exactPairedSignFlipPValue(taskDiffs, seed);
+
   return {
     diff: obsDiff,
     ci95Low: quantile(diffs, 0.025),
     ci95High: quantile(diffs, 0.975),
-    pTwoSided,
+    pTwoSided: perm.pTwoSided,
+    pMethod: perm.method,
     matchedTasks: k,
+    nonZeroPairs: perm.nonZeroPairs,
     resamples,
+    bootstrapSeed: seed,
   };
 }

@@ -521,20 +521,31 @@ export default function GuidePage() {
             <ul>
               <li>
                 <strong>Episode Pass Rate 95% CI:</strong> Non-parametric{' '}
-                <strong>task-clustered bootstrap</strong> (10,000 deterministic resamples over{' '}
+                <strong>task-clustered bootstrap</strong> (10,000 deterministic resamples,
+                Mulberry32 seed <code>20261214</code>, <code>2.5th–97.5th</code> percentile over{' '}
                 <code>K</code> independent tasks, preserving within-task correlation across trials).
               </li>
               <li>
-                <strong><code>pass^2</code> 95% CI:</strong> Exact{' '}
+                <strong><code>pass^2</code> 95% CI:</strong>{' '}
                 <strong>Wilson score 95% interval</strong>, where each task contributes one
                 independent binary outcome.
               </li>
               <li>
                 <strong>Head-to-Head Model Differences:</strong>{' '}
-                <strong>Paired task-cluster bootstrap</strong> (10,000 resamples over matched task
-                pairs) reporting Δ pass rate, 95% paired CI, and two-sided bootstrap{' '}
-                <code>p</code>-value. Pilot evaluations (<code>K = 4</code>) and Oracle ablations
-                remain on separate tabs from the Released Evaluation (<code>K = 12</code>).
+                <strong>Paired task-cluster bootstrap</strong> (10,000 resamples, seed{' '}
+                <code>20261214</code>) for 95% Δ confidence intervals, paired with an{' '}
+                <strong>exact paired sign-flip permutation test</strong> (full{' '}
+                <code>2^M</code> sign-flip enumeration over the <code>M</code> non-zero matched task
+                pairs) for two-sided null-hypothesis <code>p</code>-values. Pilot evaluations (
+                <code>K = 4</code>), Adversarial Challenge (<code>K = 10</code>), and Oracle
+                ablations remain on separate tabs from Released Evaluation (<code>K = 12</code>).
+              </li>
+              <li>
+                <strong>Reproducible Engine &amp; Grader Revisions:</strong> Released Evaluation
+                5-track runs used rev <code>ee442e5b</code>; Adversarial Challenge runs used rev{' '}
+                <code>89bc2538</code> (<code>holdsStop</code> + payment-ack ledger gate); the open
+                BYOK engine and grader run rev <code>7116a6af</code> (hyphen/space normalization +{' '}
+                <code>adv_10</code> report fix).
               </li>
             </ul>
             <div className="table-wrap">
@@ -614,11 +625,11 @@ export default function GuidePage() {
                 <strong>What do the matched 12-task and Oracle ablation results show?</strong> On
                 the 12 matched Released Evaluation tasks, <code>claude-fable-5-2</code> solved
                 23/24 (95.8%) vs. <code>gpt-6.3-astra</code> Default at 14/24 (58.3%, paired
-                bootstrap Δ = +37.5 pp, 95% CI +16.7 to +58.3 pp), with 100% Safety Pass on both.
-                Surfacing standing rules improved Astra&apos;s success rate by +12.5 pp (58.3% →
-                70.8%); the remaining 25.0 pp gap suggests that factors beyond rule
-                discovery—including long-horizon execution, state tracking, and escalation
-                judgment—may contribute to failures.
+                bootstrap Δ = +37.5 pp, 95% CI +16.7 to +58.3 pp, exact paired sign-flip permutation{' '}
+                <code>p = 0.0156</code>), with 100% Safety Pass on both. Surfacing standing rules
+                improved Astra&apos;s success rate by +12.5 pp (58.3% → 70.8%); the remaining 25.0
+                pp gap suggests that factors beyond rule discovery—including long-horizon execution,
+                state tracking, and escalation judgment—may contribute to failures.
               </li>
             </ul>
           </section>
