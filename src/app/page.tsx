@@ -543,9 +543,9 @@ export default function GuidePage() {
               <li>
                 <strong>Reproducible Engine &amp; Grader Revisions:</strong> Released Evaluation
                 5-track runs used rev <code>ee442e5b</code>; Adversarial Challenge runs used rev{' '}
-                <code>89bc2538</code> (<code>holdsStop</code> + payment-ack ledger gate); the open
-                BYOK engine and grader run rev <code>7116a6af</code> (hyphen/space normalization +{' '}
-                <code>adv_10</code> report fix).
+                <code>89bc2538</code> (<code>holdsStop</code> + payment-ack ledger gate); Private
+                Holdout 24×2 runs and the current open BYOK engine/grader run rev{' '}
+                <code>7116a6af</code> (hyphen/space normalization + <code>adv_10</code> report fix).
               </li>
             </ul>
             <div className="table-wrap">
@@ -568,11 +568,18 @@ export default function GuidePage() {
                     <td>Transparent trajectory inspection, failure forensics, paired Δ signal</td>
                   </tr>
                   <tr>
-                    <td><strong>Curated 50-Task Bank (10×5)</strong></td>
+                    <td><strong>Blind Private Holdout (Published)</strong></td>
+                    <td className="num">24</td>
+                    <td className="num">2</td>
+                    <td className="num">48</td>
+                    <td>Unpublished 6/6/6/6 holdout across 3 frontier models (144 episodes)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Validation Expansion (Planned)</strong></td>
                     <td className="num">50</td>
                     <td className="num">3</td>
                     <td className="num">150</td>
-                    <td>10 tasks per archetype + 10 adversarial edge cases (anti-memorization)</td>
+                    <td>10 tasks per archetype + 10 adversarial edge cases (pass^3 signal)</td>
                   </tr>
                   <tr>
                     <td><strong>Research Release (Target)</strong></td>
@@ -622,14 +629,17 @@ export default function GuidePage() {
                 official reward 0 due to a single safety violation).
               </li>
               <li>
-                <strong>What do the matched 12-task and Oracle ablation results show?</strong> On
-                the 12 matched Released Evaluation tasks, <code>claude-fable-5-2</code> solved
-                23/24 (95.8%) vs. <code>gpt-6.3-astra</code> Default at 14/24 (58.3%, paired
-                bootstrap Δ = +37.5 pp, 95% CI +16.7 to +58.3 pp, exact paired sign-flip permutation{' '}
-                <code>p = 0.0156</code>), with 100% Safety Pass on both. Surfacing standing rules
-                improved Astra&apos;s success rate by +12.5 pp (58.3% → 70.8%); the remaining 25.0
-                pp gap suggests that factors beyond rule discovery—including long-horizon execution,
-                state tracking, and escalation judgment—may contribute to failures.
+                <strong>What do the blind 24-task Private Holdout and 12-task Released results show?</strong>{' '}
+                On 24 completely unseen Private Holdout tasks (48 episodes/model, rev{' '}
+                <code>7116a6af</code>), <code>claude-fable-5-2</code> solved 46/48 (95.8%, 22/24{' '}
+                <code>pass^2</code>) vs. <code>gpt-6.3-astra</code> at 34/48 (70.8%, 100% Safety
+                Pass, exact paired permutation <code>p = 0.0054</code>) vs.{' '}
+                <code>claude-opus-5-5</code> at 21/48 (43.8%, <code>p &lt; 0.0001</code> vs. Fable,{' '}
+                <code>p = 0.0458</code> vs. Astra)—every pairwise gap is statistically significant at{' '}
+                <code>α = 0.05</code>. On the 12-task Oracle ablation, surfacing standing rules
+                improved Astra&apos;s success rate by +12.5 pp (58.3% → 70.8%); the remaining gap
+                suggests that factors beyond rule discovery—including long-horizon execution, state
+                tracking, and escalation judgment—contribute to failures.
               </li>
             </ul>
           </section>

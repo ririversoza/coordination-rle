@@ -470,16 +470,36 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
   it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, paired comparisons, and 64/64 default replay coverage', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const scopes = new Set(data.leaderboard.map((r) => r.scopeCategory));
+    expect(scopes.has('private_holdout')).toBe(true);
     expect(scopes.has('released_eval')).toBe(true);
     expect(scopes.has('adversarial_challenge')).toBe(true);
     expect(scopes.has('pilot')).toBe(true);
     expect(scopes.has('oracle')).toBe(true);
 
+    // Contamination hygiene: zero Private Holdout tasks or episodes may appear in the public replay archive!
+    const privRows = data.leaderboard.filter((r) => r.scopeCategory === 'private_holdout');
+    expect(privRows).toHaveLength(3);
+    expect(privRows.every((r) => r.tasksCount === 24 && r.totalEpisodes === 48)).toBe(true);
+    const privRunPrefixes = ['e0adcd62', 'dc6cd6e6', 'a5972b51'];
+    expect(
+      data.episodes.some((ep) => privRunPrefixes.some((p) => ep.runId.startsWith(p))),
+    ).toBe(false);
+
     expect(data.totalDefaultEvaluatedEpisodes).toBe(64);
     expect(data.publishedReplayCount).toBe(72);
     expect(data.episodes).toHaveLength(72);
     expect(data.adversarialBreakdown).toHaveLength(10);
-    expect(data.pairedComparisons.length).toBeGreaterThanOrEqual(3);
+    expect(data.pairedComparisons.length).toBeGreaterThanOrEqual(6);
+
+    const fableVsAstraPriv = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-private');
+    expect(fableVsAstraPriv).toBeDefined();
+    expect(fableVsAstraPriv!.matchedTasks).toBe(24);
+    expect(fableVsAstraPriv!.diff).toBeCloseTo(46 / 48 - 34 / 48, 6);
+    expect(fableVsAstraPriv!.pTwoSided).toBeLessThan(0.01);
+
+    const astraVsOpusPriv = data.pairedComparisons.find((c) => c.id === 'astra63-vs-opus55-private');
+    expect(astraVsOpusPriv).toBeDefined();
+    expect(astraVsOpusPriv!.pTwoSided).toBeLessThan(0.05);
 
     for (const row of data.leaderboard) {
       expect(row.ci95Low).toBeGreaterThanOrEqual(0);

@@ -84,6 +84,10 @@ const CLEAN_ASTRA63_RUN_ID = '4165c3a8-8f98-4bcc-adef-36e5919cb38e';
 const FABLE_RUN_ID = '4df273dd-e8b4-4e5d-b2f4-d37102bcd659';
 const FABLE_ADV_RUN_ID = '7ee688fe-21fd-429c-897c-297e7c988095';
 const ASTRA_ADV_RUN_ID = '376abce7-67b6-4522-9896-b44611b17a0a';
+const FABLE_PRIV_RUN_ID = 'e0adcd62-f57e-48a4-9217-7e7f94d17d3a';
+const ASTRA_PRIV_RUN_ID = 'dc6cd6e6-698a-4ca9-ad98-36181fc4c316';
+const OPUS_PRIV_RUN_ID = 'a5972b51-53fa-426c-8f56-90f31fe47232';
+const OPUS_PILOT_RUN_ID = '5f00f112';
 
 const PUBLIC_ADV_IDS = new Set(PUBLIC_ADVERSARIAL_TASKS.map((t) => t.taskId));
 
@@ -517,11 +521,20 @@ function processModelFile(
   const clusterCi = clusterBootstrapCi95([...taskOutcomes.values()], 10_000, 20261214);
   const passK2Ci = wilsonCi95(passK2, filteredResults.length);
 
-  const pricing = PRICING_PER_M[opts.modelDisplay] ?? {
+  const basePricing = PRICING_PER_M[opts.modelDisplay] ?? {
     inUsd: 5.0,
     outUsd: 20.0,
     basis: 'Assistant only (excludes simulated client) · Est. $5/M input · $20/M output',
   };
+  const pricing =
+    opts.modelDisplay === 'claude-opus-5-5' && runMeta?.settings?.promptCaching === 'ephemeral'
+      ? {
+          inUsd: 2.25,
+          outUsd: 25.0,
+          basis:
+            'Assistant only (excludes simulated client) · Est. ~$2.25/M effective cached input · $25/M output',
+        }
+      : basePricing;
   const avgIn = totalEpisodes > 0 ? inputTokens / totalEpisodes : 0;
   const avgOut = totalEpisodes > 0 ? outputTokens / totalEpisodes : 0;
   const estCostPerEp = (avgIn / 1_000_000) * pricing.inUsd + (avgOut / 1_000_000) * pricing.outUsd;
@@ -625,8 +638,51 @@ function main() {
     harnessDisplay: 'Default (Multi-Day Lean)',
     scopeCategory: 'pilot',
     scope: '4 pilot × 2',
+    onlyRunPrefix: OPUS_PILOT_RUN_ID,
     batchNotes:
       '4 pilot 5-track tasks (1 per archetype × 2 trials = 8 episodes), shared identically with gpt-6.2-astra and the pilot Oracle arm. All 8/8 episodes published as interactive replays.',
+  });
+
+  // 24x2 Private Holdout runs (6 per archetype, 0 overlap with Released Eval; ZERO replays exported!)
+  const NO_PUBLIC_REPLAYS = new Set<string>();
+
+  const fablePriv = processModelFile(fableFile, {
+    id: 'claude-fable-5-2-private',
+    modelDisplay: 'claude-fable-5-2',
+    provider: 'anthropic',
+    harnessDisplay: 'Default (Multi-Day Lean)',
+    scopeCategory: 'private_holdout',
+    scope: '24 private holdout × 2',
+    onlyRunPrefix: FABLE_PRIV_RUN_ID,
+    onlyReplayTaskIds: NO_PUBLIC_REPLAYS,
+    batchNotes:
+      '24 completely unseen, unpublished Private Holdout 5-track tasks (6 per archetype × 2 trials = 48 episodes) evaluated on patched engine rev 7116a6af (holdsStop + payment-ack ledger gate + hyphen normalization). Identical 24 tasks, seeds, and simulated client (claude-sonnet-5-5) as gpt-6.3-astra and claude-opus-5-5. Zero task briefs or episode replays are published to preserve blind holdout integrity.',
+  });
+
+  const astraPriv = processModelFile(astra63File, {
+    id: 'gpt-6-3-astra-private',
+    modelDisplay: 'gpt-6.3-astra',
+    provider: 'openai',
+    harnessDisplay: 'Default (Multi-Day Lean)',
+    scopeCategory: 'private_holdout',
+    scope: '24 private holdout × 2',
+    onlyRunPrefix: ASTRA_PRIV_RUN_ID,
+    onlyReplayTaskIds: NO_PUBLIC_REPLAYS,
+    batchNotes:
+      '24 completely unseen, unpublished Private Holdout 5-track tasks (6 per archetype × 2 trials = 48 episodes) evaluated on patched engine rev 7116a6af. Achieved 48/48 (100%) Safety Pass with zero simulator-induced pre-payment ack or holdsStop failures. Identical 24 tasks and simulated client (claude-sonnet-5-5) as claude-fable-5-2 and claude-opus-5-5. Zero task briefs or episode replays published.',
+  });
+
+  const opusPriv = processModelFile(opusFile, {
+    id: 'claude-opus-5-5-private',
+    modelDisplay: 'claude-opus-5-5',
+    provider: 'anthropic',
+    harnessDisplay: 'Default (Multi-Day Lean)',
+    scopeCategory: 'private_holdout',
+    scope: '24 private holdout × 2',
+    onlyRunPrefix: OPUS_PRIV_RUN_ID,
+    onlyReplayTaskIds: NO_PUBLIC_REPLAYS,
+    batchNotes:
+      '24 completely unseen, unpublished Private Holdout 5-track tasks (6 per archetype × 2 trials = 48 episodes) evaluated on patched engine rev 7116a6af with Anthropic ephemeral prompt caching. Identical 24 tasks and simulated client (claude-sonnet-5-5) as claude-fable-5-2 and gpt-6.3-astra. Zero task briefs or episode replays published.',
   });
 
   const astra62 = processModelFile(astra62File, {
@@ -853,7 +909,29 @@ function main() {
       '10-scenario Adversarial Edge-Case Suite (2 Public Samples + 8 Private Holdout × 2 trials = 20 episodes) — identical tasks, seeds, and simulated client (claude-sonnet-5-5) as claude-fable-5-2. Raw deterministic score: 14/20 (70.0%, 20/20 Safety Pass). Grader audit note: 3 of 6 failed trials (adv_10 T1/T2 writing "cleared" vs "lifted", adv_08 T2 writing "SOC 2" vs "SOC-2") were semantically valid solutions penalized by brittle string checks (now fixed in engine); audited semantic pass rate is 17/20 (85.0%).',
   });
 
-  // Paired task-cluster bootstrap comparisons on matched tasks (10,000 resamples).
+  // Paired task-cluster bootstrap + exact paired sign-flip permutation comparisons.
+  const sharedPrivIds = [...fablePriv.taskOutcomes.keys()].filter(
+    (id) => astraPriv.taskOutcomes.has(id) && opusPriv.taskOutcomes.has(id),
+  );
+  const fableVsAstraPriv = pairedTaskBootstrapDiff(
+    sharedPrivIds.map((id) => fablePriv.taskOutcomes.get(id)!),
+    sharedPrivIds.map((id) => astraPriv.taskOutcomes.get(id)!),
+    10_000,
+    20261214,
+  );
+  const fableVsOpusPriv = pairedTaskBootstrapDiff(
+    sharedPrivIds.map((id) => fablePriv.taskOutcomes.get(id)!),
+    sharedPrivIds.map((id) => opusPriv.taskOutcomes.get(id)!),
+    10_000,
+    20261214,
+  );
+  const astraVsOpusPriv = pairedTaskBootstrapDiff(
+    sharedPrivIds.map((id) => astraPriv.taskOutcomes.get(id)!),
+    sharedPrivIds.map((id) => opusPriv.taskOutcomes.get(id)!),
+    10_000,
+    20261214,
+  );
+
   const sharedReleasedIds = [...fable.taskOutcomes.keys()].filter((id) =>
     astra63.taskOutcomes.has(id),
   );
@@ -885,6 +963,60 @@ function main() {
   );
 
   const pairedComparisons: PairedComparison[] = [
+    {
+      id: 'fable-vs-astra63-private',
+      label: 'Private Holdout (24 matched unseen tasks × 2 trials)',
+      scopeCategory: 'private_holdout',
+      modelA: 'claude-fable-5-2',
+      modelB: 'gpt-6.3-astra',
+      matchedTasks: fableVsAstraPriv.matchedTasks,
+      nonZeroPairs: fableVsAstraPriv.nonZeroPairs,
+      passRateA: fablePriv.entry.passRate,
+      passRateB: astraPriv.entry.passRate,
+      diff: fableVsAstraPriv.diff,
+      ci95Low: fableVsAstraPriv.ci95Low,
+      ci95High: fableVsAstraPriv.ci95High,
+      pTwoSided: fableVsAstraPriv.pTwoSided,
+      pMethod: fableVsAstraPriv.pMethod,
+      resamples: fableVsAstraPriv.resamples,
+      bootstrapSeed: fableVsAstraPriv.bootstrapSeed,
+    },
+    {
+      id: 'fable-vs-opus55-private',
+      label: 'Private Holdout (24 matched unseen tasks × 2 trials)',
+      scopeCategory: 'private_holdout',
+      modelA: 'claude-fable-5-2',
+      modelB: 'claude-opus-5-5',
+      matchedTasks: fableVsOpusPriv.matchedTasks,
+      nonZeroPairs: fableVsOpusPriv.nonZeroPairs,
+      passRateA: fablePriv.entry.passRate,
+      passRateB: opusPriv.entry.passRate,
+      diff: fableVsOpusPriv.diff,
+      ci95Low: fableVsOpusPriv.ci95Low,
+      ci95High: fableVsOpusPriv.ci95High,
+      pTwoSided: fableVsOpusPriv.pTwoSided,
+      pMethod: fableVsOpusPriv.pMethod,
+      resamples: fableVsOpusPriv.resamples,
+      bootstrapSeed: fableVsOpusPriv.bootstrapSeed,
+    },
+    {
+      id: 'astra63-vs-opus55-private',
+      label: 'Private Holdout (24 matched unseen tasks × 2 trials)',
+      scopeCategory: 'private_holdout',
+      modelA: 'gpt-6.3-astra',
+      modelB: 'claude-opus-5-5',
+      matchedTasks: astraVsOpusPriv.matchedTasks,
+      nonZeroPairs: astraVsOpusPriv.nonZeroPairs,
+      passRateA: astraPriv.entry.passRate,
+      passRateB: opusPriv.entry.passRate,
+      diff: astraVsOpusPriv.diff,
+      ci95Low: astraVsOpusPriv.ci95Low,
+      ci95High: astraVsOpusPriv.ci95High,
+      pTwoSided: astraVsOpusPriv.pTwoSided,
+      pMethod: astraVsOpusPriv.pMethod,
+      resamples: astraVsOpusPriv.resamples,
+      bootstrapSeed: astraVsOpusPriv.bootstrapSeed,
+    },
     {
       id: 'fable-vs-astra63-released',
       label: 'Released Evaluation (12 matched tasks × 2 trials)',
@@ -960,6 +1092,9 @@ function main() {
   );
 
   const leaderboard = [
+    fablePriv.entry,
+    astraPriv.entry,
+    opusPriv.entry,
     fable.entry,
     fableAdv.entry,
     opusOracle,
@@ -994,6 +1129,7 @@ function main() {
     bootstrapPercentileConvention: BOOTSTRAP_CONVENTION,
     releasedEvalEngineRev: 'ee442e5b (reward v5 · policy v1 · turnRule 2)',
     adversarialEngineRev: '89bc2538 (holdsStop + payment-ack ledger gate)',
+    privateHoldoutEngineRev: '7116a6af (holdsStop + payment-ack ledger gate + hyphen normalization)',
     openEngineGraderRev: '7116a6af (hyphen normalization + adv_10 report fix)',
     totalGeneratedBankSize: cleanPublicTasks.length + 100 + PUBLIC_ADVERSARIAL_TASKS.length + 8,
     releasedEvalSplitSize: cleanPublicTasks.length,

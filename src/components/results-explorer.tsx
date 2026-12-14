@@ -53,7 +53,13 @@ const ENDED_LABELS: Record<string, string> = {
   max_steps: 'Reached max agent step budget (120)',
 };
 
-type BoardTab = 'released_eval' | 'adversarial_challenge' | 'pilot' | 'oracle' | 'analytics';
+type BoardTab =
+  | 'private_holdout'
+  | 'released_eval'
+  | 'adversarial_challenge'
+  | 'pilot'
+  | 'oracle'
+  | 'analytics';
 
 function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -356,7 +362,7 @@ export function ResultsExplorer({
   initialEpisodeId?: string;
   initialStep?: number;
 }) {
-  const [boardTab, setBoardTab] = useState<BoardTab>('released_eval');
+  const [boardTab, setBoardTab] = useState<BoardTab>('private_holdout');
   const [configModalRow, setConfigModalRow] = useState<LeaderboardEntry | null>(null);
 
   // Replay explorer state
@@ -365,6 +371,10 @@ export function ResultsExplorer({
   const [archFilter, setArchFilter] = useState<string>('all');
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'passed' | 'failed'>('all');
 
+  const privateHoldoutRows = useMemo(
+    () => data.leaderboard.filter((r) => r.scopeCategory === 'private_holdout'),
+    [data.leaderboard],
+  );
   const releasedEvalRows = useMemo(
     () => data.leaderboard.filter((r) => r.scopeCategory === 'released_eval'),
     [data.leaderboard],
@@ -387,6 +397,10 @@ export function ResultsExplorer({
       ),
     [data.leaderboard],
   );
+  const privatePairedCmps = useMemo(
+    () => data.pairedComparisons.filter((c) => c.scopeCategory === 'private_holdout'),
+    [data.pairedComparisons],
+  );
   const releasedPairedCmp = useMemo(
     () => data.pairedComparisons.find((c) => c.scopeCategory === 'released_eval'),
     [data.pairedComparisons],
@@ -400,11 +414,14 @@ export function ResultsExplorer({
     [data.pairedComparisons],
   );
 
-  // Failure analytics rows (5-track default evaluated runs only, keeping adversarial separate)
+  // Failure analytics rows: Private Holdout (24x2) + Released Evaluation (12x2) + Pilot (4x2)
   const analyticsRows = useMemo(
     () =>
       data.leaderboard.filter(
-        (r) => r.scopeCategory === 'released_eval' || r.scopeCategory === 'pilot',
+        (r) =>
+          r.scopeCategory === 'private_holdout' ||
+          r.scopeCategory === 'released_eval' ||
+          r.scopeCategory === 'pilot',
       ),
     [data.leaderboard],
   );
@@ -494,10 +511,11 @@ export function ResultsExplorer({
         </div>
         <h1>Benchmark Results, Analytics &amp; Episode Replays</h1>
         <p className="hero-sub">
-          Reference frontier model scores separated by evaluation scope (Released Evaluation,
-          Adversarial Challenge, Pilot, and Oracle ablations), with task-clustered bootstrap 95%
-          CIs (10,000 resamples, seed <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile),
-          Wilson score <code>pass^2</code> intervals, exact paired sign-flip permutation tests, and{' '}
+          Reference frontier model scores separated by evaluation scope (Private Holdout 24×2,
+          Released Evaluation 12×2, Adversarial Challenge 10×2, Pilot, and Oracle ablations), with
+          task-clustered bootstrap 95% CIs (10,000 resamples, seed <code>{data.bootstrapSeed}</code>,
+          2.5th–97.5th percentile), Wilson score <code>pass^2</code> intervals, exact paired
+          sign-flip permutation tests, and{' '}
           <strong>
             100% default evaluation replay coverage ({data.totalDefaultEvaluatedEpisodes}/
             {data.totalDefaultEvaluatedEpisodes}), plus{' '}
@@ -533,6 +551,7 @@ export function ResultsExplorer({
           <div className="pill-row" role="tablist" aria-label="Evaluation scopes">
             {(
               [
+                ['private_holdout', `Private Holdout 24×2 (${privateHoldoutRows.length})`],
                 ['released_eval', `Released Evaluation (${releasedEvalRows.length})`],
                 ['adversarial_challenge', `Adversarial Challenge (${adversarialRows.length})`],
                 ['pilot', `Pilot Evaluations (${pilotRows.length})`],
@@ -560,6 +579,45 @@ export function ResultsExplorer({
             adversarial)
           </span>
         </div>
+
+        {boardTab === 'private_holdout' && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div className="callout" style={{ margin: 0 }}>
+              <strong>
+                Flagship Blind Private Holdout (24 unseen tasks × 2 trials = 48 episodes/model · 144
+                episodes total):
+              </strong>{' '}
+              Balanced 6 tasks per archetype across all four 5-track archetypes with{' '}
+              <strong>zero overlap</strong> with the 12 Released Evaluation tasks, evaluated on
+              patched engine rev <code>{data.privateHoldoutEngineRev}</code>. All 24 task briefs and
+              replays remain strictly offline to preserve blind evaluation integrity. Episode
+              pass-rate 95% CIs use a task-clustered bootstrap (10,000 resamples, seed{' '}
+              <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile over <code>K = 24</code>{' '}
+              tasks); <code>pass^2</code> uses Wilson score 95% intervals.
+            </div>
+            <LeaderboardTable rows={privateHoldoutRows} onInspectConfig={setConfigModalRow} />
+            <div style={{ display: 'grid', gap: 8 }}>
+              {privatePairedCmps.map((cmp) => (
+                <PairedBootstrapCallout key={cmp.id} cmp={cmp} />
+              ))}
+            </div>
+            <div className="callout" style={{ margin: 0 }}>
+              <strong>Post-Fix Simulator Verification &amp; Economic Parity:</strong> Across all 144
+              unseen episodes on rev <code>7116a6af</code>, both simulator defects identified in the
+              Released Eval audit dropped to <strong>0 / 144</strong> (0 courtesy-reply{' '}
+              <code>holdsStop</code> traps; 0 premature payment-<code>ack</code> triggers).{' '}
+              <code>gpt-6.3-astra</code> improved from 58.3% (Released Eval) to{' '}
+              <strong>70.8%</strong> with <strong>48/48 (100%) Safety Pass</strong>, while{' '}
+              <code>claude-fable-5-2</code> held steady at <strong>95.8%</strong> (22/24{' '}
+              <code>pass^2</code>) and <code>claude-opus-5-5</code> scored <strong>43.8%</strong>{' '}
+              (20/48 <code>booked_before</code> safety violations). Every pairwise difference in the
+              3-model ranking is statistically significant at <code>α = 0.05</code> under the exact
+              paired sign-flip permutation test, and Fable 5.2 achieves{' '}
+              <strong>+25.0 pp higher reliability at virtually identical cost per success</strong>{' '}
+              (~$2.30 vs. ~$2.30 assistant-only).
+            </div>
+          </div>
+        )}
 
         {boardTab === 'released_eval' && (
           <div style={{ display: 'grid', gap: 14 }}>
@@ -745,7 +803,11 @@ export function ResultsExplorer({
                         <th key={r.id} className="num">
                           {r.model}
                           <div style={{ fontWeight: 400, textTransform: 'none', fontSize: 11 }}>
-                            ({r.totalEpisodes} ep)
+                            {r.scopeCategory === 'private_holdout'
+                              ? 'Private 48 ep'
+                              : r.scopeCategory === 'released_eval'
+                                ? 'Released 24 ep'
+                                : 'Pilot 8 ep'}
                           </div>
                         </th>
                       ))}
@@ -814,7 +876,14 @@ export function ResultsExplorer({
                     {analyticsRows.map((r) => (
                       <tr key={r.id}>
                         <td>
-                          <strong>{r.model}</strong>
+                          <strong>{r.model}</strong>{' '}
+                          <span className="badge" style={{ fontSize: 10.5 }}>
+                            {r.scopeCategory === 'private_holdout'
+                              ? 'Private 24×2'
+                              : r.scopeCategory === 'released_eval'
+                                ? 'Released 12×2'
+                                : 'Pilot 4×2'}
+                          </span>
                           <div className="help-text">{r.efficiency.pricingBasis}</div>
                         </td>
                         <td className="num">{r.efficiency.avgAgentSteps}</td>
@@ -889,7 +958,8 @@ export function ResultsExplorer({
               <div className="help-text" style={{ marginTop: 8 }}>
                 <strong>Engine &amp; Grader Revisions:</strong> Released Eval (5-track):{' '}
                 <code>{data.releasedEvalEngineRev}</code> · Adversarial Challenge:{' '}
-                <code>{data.adversarialEngineRev}</code> · Current open BYOK engine &amp; grader:{' '}
+                <code>{data.adversarialEngineRev}</code> · Private Holdout (24×2):{' '}
+                <code>{data.privateHoldoutEngineRev}</code> · Current open BYOK engine &amp; grader:{' '}
                 <code>{data.openEngineGraderRev}</code>.
               </div>
             </div>

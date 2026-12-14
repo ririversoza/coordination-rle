@@ -20,6 +20,7 @@ export type FiveTrackArchetypeId =
   | 'triage_plus_pool';
 
 export type EvaluationScopeCategory =
+  | 'private_holdout'
   | 'released_eval'
   | 'adversarial_challenge'
   | 'pilot'
@@ -207,6 +208,7 @@ export interface ReferenceBenchmarkData {
   bootstrapPercentileConvention: string;
   releasedEvalEngineRev: string;
   adversarialEngineRev: string;
+  privateHoldoutEngineRev: string;
   openEngineGraderRev: string;
   /** Total published + unpublished five-track + adversarial scenarios in the bank. */
   totalGeneratedBankSize: number;
