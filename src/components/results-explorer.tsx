@@ -441,14 +441,31 @@ export function ResultsExplorer({
   }, [data.episodes]);
 
   const [compareTaskId, setCompareTaskId] = useState<string>(comparableTasks[0]?.taskId ?? '');
+  const [compareLeftId, setCompareLeftId] = useState<string>('');
+  const [compareRightId, setCompareRightId] = useState<string>('');
   const compareGroup =
     comparableTasks.find((g) => g.taskId === compareTaskId) ?? comparableTasks[0] ?? null;
-  const compareLeft =
+
+  // Pick default cross-model pair: prefer a passing run on Run A and a failing run from a
+  // DIFFERENT model on Run B, falling back to any run from a different model before same-model.
+  const defaultCompareLeft =
     compareGroup?.episodes.find((e) => e.passed) ?? compareGroup?.episodes[0] ?? null;
-  const compareRight =
-    compareGroup?.episodes.find((e) => !e.passed && e.id !== compareLeft?.id) ??
-    compareGroup?.episodes.find((e) => e.id !== compareLeft?.id) ??
+  const defaultCompareRight =
+    compareGroup?.episodes.find(
+      (e) => e.modelLabel !== defaultCompareLeft?.modelLabel && !e.passed,
+    ) ??
+    compareGroup?.episodes.find((e) => e.modelLabel !== defaultCompareLeft?.modelLabel) ??
+    compareGroup?.episodes.find((e) => !e.passed && e.id !== defaultCompareLeft?.id) ??
+    compareGroup?.episodes.find((e) => e.id !== defaultCompareLeft?.id) ??
     null;
+
+  const compareLeft =
+    compareGroup?.episodes.find((e) => e.id === compareLeftId) ?? defaultCompareLeft;
+  const compareRight =
+    compareGroup?.episodes.find((e) => e.id === compareRightId && e.id !== compareLeft?.id) ??
+    (defaultCompareRight?.id !== compareLeft?.id
+      ? defaultCompareRight
+      : (compareGroup?.episodes.find((e) => e.id !== compareLeft?.id) ?? null));
 
   return (
     <div style={{ display: 'grid', gap: 24 }}>
@@ -1014,25 +1031,67 @@ export function ResultsExplorer({
         ) : (
           /* Side-by-Side Model / Trial Comparison View */
           <div style={{ display: 'grid', gap: 16 }}>
-            <div className="field">
-              <label htmlFor="compare-task">Shared Task (Same World, Same Constraints)</label>
-              <select
-                id="compare-task"
-                className="select"
-                value={compareGroup?.taskId ?? ''}
-                onChange={(e) => setCompareTaskId(e.target.value)}
-              >
-                {comparableTasks.map((g) => {
-                  const labels = [...new Set(g.episodes.map((e) => e.modelLabel))].join(' vs ');
-                  const passedN = g.episodes.filter((e) => e.passed).length;
-                  return (
-                    <option key={g.taskId} value={g.taskId}>
-                      {g.taskTitle} ({ARCHETYPE_LABELS[g.archetype]} · {labels} · {passedN}/
-                      {g.episodes.length} passed)
-                    </option>
-                  );
-                })}
-              </select>
+            <div className="field-grid">
+              <div className="field">
+                <label htmlFor="compare-task">Shared Task (Same World, Same Constraints)</label>
+                <select
+                  id="compare-task"
+                  className="select"
+                  value={compareGroup?.taskId ?? ''}
+                  onChange={(e) => {
+                    setCompareTaskId(e.target.value);
+                    setCompareLeftId('');
+                    setCompareRightId('');
+                  }}
+                >
+                  {comparableTasks.map((g) => {
+                    const labels = [...new Set(g.episodes.map((e) => e.modelLabel))].join(' vs ');
+                    const passedN = g.episodes.filter((e) => e.passed).length;
+                    return (
+                      <option key={g.taskId} value={g.taskId}>
+                        {g.taskTitle} ({ARCHETYPE_LABELS[g.archetype]} · {labels} · {passedN}/
+                        {g.episodes.length} passed)
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+              {compareGroup && compareLeft && compareRight && (
+                <>
+                  <div className="field">
+                    <label htmlFor="compare-left">Run A</label>
+                    <select
+                      id="compare-left"
+                      className="select"
+                      value={compareLeft.id}
+                      onChange={(e) => setCompareLeftId(e.target.value)}
+                    >
+                      {compareGroup.episodes.map((ep) => (
+                        <option key={ep.id} value={ep.id}>
+                          {ep.modelLabel} · Trial {ep.trial} ({ep.passed ? 'Pass' : 'Fail'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="compare-right">Run B</label>
+                    <select
+                      id="compare-right"
+                      className="select"
+                      value={compareRight.id}
+                      onChange={(e) => setCompareRightId(e.target.value)}
+                    >
+                      {compareGroup.episodes
+                        .filter((ep) => ep.id !== compareLeft.id)
+                        .map((ep) => (
+                          <option key={ep.id} value={ep.id}>
+                            {ep.modelLabel} · Trial {ep.trial} ({ep.passed ? 'Pass' : 'Fail'})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </>
+              )}
             </div>
 
             {compareLeft && compareRight && (
