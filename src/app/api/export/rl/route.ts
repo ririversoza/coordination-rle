@@ -8,6 +8,7 @@ import {
   referenceToExportable,
   type RlExportFormat,
 } from '@/lib/export/rl-export';
+import { loadReplayPayloadServer } from '@/lib/replay/load-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,7 +29,10 @@ export async function GET(request: Request) {
       if (archetype !== 'all' && ep.archetype !== archetype) return false;
       return true;
     })
-    .map(referenceToExportable);
+    .map((ep) => {
+      const payload = ep.scenes ? null : loadReplayPayloadServer(ep.id);
+      return referenceToExportable(ep, payload?.scenes);
+    });
 
   const records =
     format === 'sft'

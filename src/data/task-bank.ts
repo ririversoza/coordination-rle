@@ -1,4 +1,4 @@
-import { PUBLIC_ADVERSARIAL_TASKS } from '@/lib/rle/coordination/public-adversarial-tasks';
+import { ADVERSARIAL_COORDINATION_TASKS } from '@/lib/rle/coordination/adversarial-tasks';
 import { COORDINATION_TASKS, trapsOf } from '@/lib/rle/coordination/tasks';
 import type { CoordinationTask } from '@/lib/rle/coordination/types';
 import publicGeneratedRaw from './public-generated-tasks.json';
@@ -13,7 +13,7 @@ export const ARCHETYPE_LABELS: Record<ArchetypeId, string> = {
   adversarial_edge_case: 'Adversarial Edge Case',
 };
 
-const releasedEvalTasks = publicGeneratedRaw as unknown as StoredGeneratedTask[];
+const releasedFiveTrack = publicGeneratedRaw as unknown as StoredGeneratedTask[];
 
 export function inferArchetype(task: CoordinationTask): ArchetypeId {
   if (task.axis === 'adversarial_edge_case' || task.taskId.startsWith('adv_')) {
@@ -42,14 +42,14 @@ export interface TaskBankEntry {
 }
 
 const ALL_ENTRIES: TaskBankEntry[] = [
-  ...releasedEvalTasks.map((g) => ({
+  ...releasedFiveTrack.map((g) => ({
     task: g.task,
-    split: 'released_eval' as const,
+    split: 'released_five_track' as const,
     archetype: g.archetype,
   })),
-  ...PUBLIC_ADVERSARIAL_TASKS.map((task) => ({
+  ...ADVERSARIAL_COORDINATION_TASKS.map((task) => ({
     task,
-    split: 'public_adversarial' as const,
+    split: 'released_adversarial' as const,
     archetype: 'adversarial_edge_case' as const,
   })),
   ...COORDINATION_TASKS.map((task) => ({

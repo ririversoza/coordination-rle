@@ -1,12 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { EpisodeReplay } from '@/components/replay/player';
 import { VerdictPanel } from '@/components/verdict-panel';
 import { ARCHETYPE_LABELS } from '@/data/task-bank';
 import type {
   ArchetypeId,
+  EpisodeReplayPayload,
   FailureCategoryKey,
   FiveTrackArchetypeId,
   LeaderboardEntry,
@@ -14,6 +15,7 @@ import type {
   ReferenceBenchmarkData,
   ReferenceEpisodeSnapshot,
 } from '@/data/types';
+import type { Scene } from '@/lib/replay/scenes';
 import { CLIENT_OPENING_PROMPT } from '@/lib/rle/coordination/policy';
 
 const FIVE_TRACK_ARCHETYPES: FiveTrackArchetypeId[] = [
@@ -53,13 +55,47 @@ const ENDED_LABELS: Record<string, string> = {
   max_steps: 'Reached max agent step budget (120)',
 };
 
-type BoardTab =
-  | 'private_holdout'
-  | 'released_eval'
-  | 'adversarial_challenge'
-  | 'pilot'
-  | 'oracle'
-  | 'analytics';
+type BoardTab = 'five_track' | 'adversarial' | 'oracle' | 'analytics';
+
+const REPLAY_CACHE = new Map<string, EpisodeReplayPayload>();
+
+function useReplayPayload(episode: ReferenceEpisodeSnapshot | null): {
+  scenes: Scene[] | null;
+  loading: boolean;
+  error: string | null;
+} {
+  const inlineScenes = episode?.scenes ?? null;
+  const cached = episode ? (REPLAY_CACHE.get(episode.id)?.scenes ?? null) : null;
+  const [loaded, setLoaded] = useState<{ id: string; scenes: Scene[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!episode || inlineScenes || cached) return;
+    let active = true;
+    setError(null);
+    fetch(`/replays/${encodeURIComponent(episode.id)}.json`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<EpisodeReplayPayload>;
+      })
+      .then((payload) => {
+        REPLAY_CACHE.set(episode.id, payload);
+        if (active) setLoaded({ id: episode.id, scenes: payload.scenes });
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load replay');
+      });
+    return () => {
+      active = false;
+    };
+  }, [episode, inlineScenes, cached]);
+
+  if (!episode) return { scenes: null, loading: false, error: null };
+  if (inlineScenes) return { scenes: inlineScenes, loading: false, error: null };
+  if (cached) return { scenes: cached, loading: false, error: null };
+  if (loaded && loaded.id === episode.id) return { scenes: loaded.scenes, loading: false, error: null };
+  return { scenes: null, loading: !error, error };
+}
 
 function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -73,8 +109,9 @@ function formatUsd(n: number | null): string {
   return `$${n.toFixed(2)}`;
 }
 
-function exportEpisodeJson(ep: ReferenceEpisodeSnapshot) {
-  const blob = new Blob([JSON.stringify(ep, null, 2)], { type: 'application/json' });
+function exportEpisodeJson(ep: ReferenceEpisodeSnapshot, scenes: Scene[] | null) {
+  const full = scenes ? { ...ep, scenes } : ep;
+  const blob = new Blob([JSON.stringify(full, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -142,7 +179,7 @@ function ConfigModal({
         </div>
 
         <div className="callout" style={{ margin: 0 }}>
-          <strong>Scope &amp; Fairness Note:</strong> {cfg.batchNotes}
+          <strong>Evaluation Scope:</strong> {cfg.batchNotes}
         </div>
 
         <div className="table-wrap">
@@ -178,7 +215,9 @@ function ConfigModal({
               <tr>
                 <td><strong>Tool-Calling Parity</strong></td>
                 <td>
-                  {cfg.singleToolUse ? 'Single tool call per agent step (enforced across all providers)' : 'Multi-tool'}
+                  {cfg.singleToolUse
+                    ? 'Single tool call per agent step (enforced across all providers)'
+                    : 'Multi-tool'}
                 </td>
               </tr>
               <tr>
@@ -253,7 +292,7 @@ function PairedBootstrapCallout({ cmp }: { cmp: PairedComparison | undefined }) 
       </code>{' '}
       ({cmp.resamples.toLocaleString()} resamples, seed <code>{cmp.bootstrapSeed}</code>, 2.5th–97.5th
       percentile) · Exact paired sign-flip permutation{' '}
-      <code>p = {pText}</code> ({sigNote}; {cmp.pMethod}).
+      <code>p {cmp.pTwoSided < 0.0001 ? pText : `= ${pText}`}</code> ({sigNote}).
     </div>
   );
 }
@@ -301,7 +340,7 @@ function LeaderboardTable({
                   <strong>{row.model}</strong>
                   <div className="help-text" style={{ marginTop: 2 }}>
                     Avg {row.efficiency.avgAgentSteps} agent steps (max{' '}
-                    {row.efficiency.maxAgentStepsObserved}/120)
+                    {row.efficiency.maxAgentStepsObserved}/{row.config.maxAgentSteps})
                   </div>
                 </td>
                 <td>
@@ -362,7 +401,7 @@ export function ResultsExplorer({
   initialEpisodeId?: string;
   initialStep?: number;
 }) {
-  const [boardTab, setBoardTab] = useState<BoardTab>('private_holdout');
+  const [boardTab, setBoardTab] = useState<BoardTab>('five_track');
   const [configModalRow, setConfigModalRow] = useState<LeaderboardEntry | null>(null);
 
   // Replay explorer state
@@ -371,59 +410,26 @@ export function ResultsExplorer({
   const [archFilter, setArchFilter] = useState<string>('all');
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'passed' | 'failed'>('all');
 
-  const privateHoldoutRows = useMemo(
-    () => data.leaderboard.filter((r) => r.scopeCategory === 'private_holdout'),
-    [data.leaderboard],
-  );
-  const releasedEvalRows = useMemo(
-    () => data.leaderboard.filter((r) => r.scopeCategory === 'released_eval'),
+  const fiveTrackRows = useMemo(
+    () => data.leaderboard.filter((r) => r.scopeCategory === 'five_track'),
     [data.leaderboard],
   );
   const adversarialRows = useMemo(
-    () => data.leaderboard.filter((r) => r.scopeCategory === 'adversarial_challenge'),
-    [data.leaderboard],
-  );
-  const pilotRows = useMemo(
-    () => data.leaderboard.filter((r) => r.scopeCategory === 'pilot'),
+    () => data.leaderboard.filter((r) => r.scopeCategory === 'adversarial'),
     [data.leaderboard],
   );
   const oracleRows = useMemo(
-    () =>
-      data.leaderboard.filter(
-        (r) =>
-          r.scopeCategory === 'oracle' ||
-          (r.scopeCategory === 'released_eval' && r.model === 'gpt-6.3-astra') ||
-          (r.scopeCategory === 'pilot' && r.model === 'claude-opus-5-5'),
-      ),
+    () => data.leaderboard.filter((r) => r.scopeCategory === 'oracle'),
     [data.leaderboard],
   );
-  const privatePairedCmps = useMemo(
-    () => data.pairedComparisons.filter((c) => c.scopeCategory === 'private_holdout'),
-    [data.pairedComparisons],
-  );
-  const releasedPairedCmp = useMemo(
-    () => data.pairedComparisons.find((c) => c.scopeCategory === 'released_eval'),
+
+  const fiveTrackPairedCmps = useMemo(
+    () => data.pairedComparisons.filter((c) => c.scopeCategory === 'five_track'),
     [data.pairedComparisons],
   );
   const adversarialPairedCmp = useMemo(
-    () => data.pairedComparisons.find((c) => c.scopeCategory === 'adversarial_challenge'),
+    () => data.pairedComparisons.find((c) => c.scopeCategory === 'adversarial'),
     [data.pairedComparisons],
-  );
-  const pilotPairedCmp = useMemo(
-    () => data.pairedComparisons.find((c) => c.scopeCategory === 'pilot'),
-    [data.pairedComparisons],
-  );
-
-  // Failure analytics rows: Private Holdout (24x2) + Released Evaluation (12x2) + Pilot (4x2)
-  const analyticsRows = useMemo(
-    () =>
-      data.leaderboard.filter(
-        (r) =>
-          r.scopeCategory === 'private_holdout' ||
-          r.scopeCategory === 'released_eval' ||
-          r.scopeCategory === 'pilot',
-      ),
-    [data.leaderboard],
   );
 
   const models = useMemo(() => {
@@ -450,9 +456,21 @@ export function ResultsExplorer({
   const selected =
     filtered.find((e) => e.id === selectedId) ?? filtered[0] ?? data.episodes[0] ?? null;
 
-  // Shared tasks that have at least 2 recorded episodes (for Side-by-Side divergence comparison)
+  const { scenes: selectedScenes, loading: scenesLoading, error: scenesError } = useReplayPayload(
+    replayMode === 'single' ? selected : null,
+  );
+
+  // All 34 shared tasks (24 5-track + 10 adversarial) for Side-by-Side Comparison
   const comparableTasks = useMemo(() => {
-    const groups = new Map<string, { taskId: string; taskTitle: string; archetype: ArchetypeId; episodes: ReferenceEpisodeSnapshot[] }>();
+    const groups = new Map<
+      string,
+      {
+        taskId: string;
+        taskTitle: string;
+        archetype: ArchetypeId;
+        episodes: ReferenceEpisodeSnapshot[];
+      }
+    >();
     for (const ep of data.episodes) {
       const bucket = groups.get(ep.taskId) ?? {
         taskId: ep.taskId,
@@ -468,7 +486,9 @@ export function ResultsExplorer({
       .sort((a, b) => {
         const aMixed = a.episodes.some((e) => e.passed) && a.episodes.some((e) => !e.passed) ? 1 : 0;
         const bMixed = b.episodes.some((e) => e.passed) && b.episodes.some((e) => !e.passed) ? 1 : 0;
-        return bMixed - aMixed || b.episodes.length - a.episodes.length;
+        const aAdv = a.archetype === 'adversarial_edge_case' ? 1 : 0;
+        const bAdv = b.archetype === 'adversarial_edge_case' ? 1 : 0;
+        return bMixed - aMixed || aAdv - bAdv || a.taskTitle.localeCompare(b.taskTitle);
       });
   }, [data.episodes]);
 
@@ -478,8 +498,6 @@ export function ResultsExplorer({
   const compareGroup =
     comparableTasks.find((g) => g.taskId === compareTaskId) ?? comparableTasks[0] ?? null;
 
-  // Pick default cross-model pair: prefer a passing run on Run A and a failing run from a
-  // DIFFERENT model on Run B, falling back to any run from a different model before same-model.
   const defaultCompareLeft =
     compareGroup?.episodes.find((e) => e.passed) ?? compareGroup?.episodes[0] ?? null;
   const defaultCompareRight =
@@ -499,30 +517,30 @@ export function ResultsExplorer({
       ? defaultCompareRight
       : (compareGroup?.episodes.find((e) => e.id !== compareLeft?.id) ?? null));
 
+  const sharedFiveTrackCount = comparableTasks.filter(
+    (g) => g.archetype !== 'adversarial_edge_case',
+  ).length;
+  const sharedAdvCount = comparableTasks.filter(
+    (g) => g.archetype === 'adversarial_edge_case',
+  ).length;
+
   return (
     <div style={{ display: 'grid', gap: 24 }}>
       <section className="hero" style={{ marginBottom: 0 }}>
         <div className="eyebrow">
-          <span>Verified Benchmark Runs</span>
+          <span>3-Model Matched Benchmark</span>
           <span>·</span>
-          <span>5-Track 2-Hop Domino Cascade</span>
+          <span>24 Five-Track + 10 Adversarial Tasks</span>
           <span>·</span>
-          <span>Strict 120 Agent-Step Cap</span>
+          <span>184 Published Replays</span>
         </div>
         <h1>Benchmark Results, Analytics &amp; Episode Replays</h1>
         <p className="hero-sub">
-          Reference frontier model scores separated by evaluation scope (Private Holdout 24×2,
-          Released Evaluation 12×2, Adversarial Challenge 10×2, Pilot, and Oracle ablations), with
-          task-clustered bootstrap 95% CIs (10,000 resamples, seed <code>{data.bootstrapSeed}</code>,
-          2.5th–97.5th percentile), Wilson score <code>pass^2</code> intervals, exact paired
-          sign-flip permutation tests, and{' '}
-          <strong>
-            100% default evaluation replay coverage ({data.totalDefaultEvaluatedEpisodes}/
-            {data.totalDefaultEvaluatedEpisodes}), plus{' '}
-            {data.publishedReplayCount - data.totalDefaultEvaluatedEpisodes} public adversarial
-            episodes
-          </strong>
-          .
+          Matched frontier model evaluations across 24 balanced 5-track coordination tasks (144
+          episodes) and 10 adversarial edge cases (40 episodes), with task-clustered bootstrap 95%
+          CIs (10,000 resamples, seed <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile),
+          Wilson score <code>pass^2</code> intervals, exact paired sign-flip permutation tests, and{' '}
+          <strong>100% interactive replay coverage ({data.publishedReplayCount}/{data.publishedReplayCount})</strong>.
         </p>
         <div className="btn-row">
           <Link href="/benchmark" className="btn btn-primary">
@@ -537,7 +555,7 @@ export function ResultsExplorer({
         </div>
       </section>
 
-      {/* Tabbed Evaluation Scopes + Failure & Efficiency Analytics */}
+      {/* Tabbed Benchmark Scopes + Failure & Efficiency Analytics */}
       <section className="card" style={{ display: 'grid', gap: 18 }}>
         <div
           style={{
@@ -551,11 +569,9 @@ export function ResultsExplorer({
           <div className="pill-row" role="tablist" aria-label="Evaluation scopes">
             {(
               [
-                ['private_holdout', `Private Holdout 24×2 (${privateHoldoutRows.length})`],
-                ['released_eval', `Released Evaluation (${releasedEvalRows.length})`],
-                ['adversarial_challenge', `Adversarial Challenge (${adversarialRows.length})`],
-                ['pilot', `Pilot Evaluations (${pilotRows.length})`],
-                ['oracle', 'Oracle Context Ablation'],
+                ['five_track', `5-Track Benchmark 24×2 (${fiveTrackRows.length})`],
+                ['adversarial', `Adversarial Suite 10×2 (${adversarialRows.length})`],
+                ['oracle', 'Context Ablation (Oracle)'],
                 ['analytics', 'Efficiency & Failure Analytics'],
               ] as const
             ).map(([tabKey, label]) => (
@@ -573,116 +589,46 @@ export function ResultsExplorer({
             ))}
           </div>
           <span className="badge badge-accent">
-            Released Eval: {data.releasedEvalSplitSize} · Private Holdout:{' '}
-            {data.privateFiveTrackHoldoutSize + data.privateAdversarialHoldoutSize} (
-            {data.privateFiveTrackHoldoutSize} 5-track + {data.privateAdversarialHoldoutSize}{' '}
-            adversarial)
+            Released: {data.releasedFiveTrackCount} 5-track + {data.releasedAdversarialCount}{' '}
+            adversarial · Private Holdout: {data.privateHoldoutCount}
           </span>
         </div>
 
-        {boardTab === 'private_holdout' && (
+        {boardTab === 'five_track' && (
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="callout" style={{ margin: 0 }}>
               <strong>
-                Flagship Blind Private Holdout (24 unseen tasks × 2 trials = 48 episodes/model · 144
-                episodes total):
+                5-Track Benchmark (24 balanced tasks × 2 trials = 48 episodes/model · 144 episodes):
               </strong>{' '}
-              Balanced 6 tasks per archetype across all four 5-track archetypes with{' '}
-              <strong>zero overlap</strong> with the 12 Released Evaluation tasks, evaluated on
-              patched engine rev <code>{data.privateHoldoutEngineRev}</code>. All 24 task briefs and
-              replays remain strictly offline to preserve blind evaluation integrity. Episode
-              pass-rate 95% CIs use a task-clustered bootstrap (10,000 resamples, seed{' '}
-              <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile over <code>K = 24</code>{' '}
-              tasks); <code>pass^2</code> uses Wilson score 95% intervals.
+              6 tasks per archetype across Sequential Rebudget, Room Pool Cascade, Selective Triage,
+              and Triage + Pool—evaluated blind prior to publication and now released in full for
+              side-by-side trajectory inspection and BYOK reproduction. An additional{' '}
+              <strong>{data.privateHoldoutCount} five-track tasks</strong> remain strictly offline
+              in the Private Holdout split.
             </div>
-            <LeaderboardTable rows={privateHoldoutRows} onInspectConfig={setConfigModalRow} />
+            <LeaderboardTable rows={fiveTrackRows} onInspectConfig={setConfigModalRow} />
             <div style={{ display: 'grid', gap: 8 }}>
-              {privatePairedCmps.map((cmp) => (
+              {fiveTrackPairedCmps.map((cmp) => (
                 <PairedBootstrapCallout key={cmp.id} cmp={cmp} />
               ))}
             </div>
-            <div className="callout" style={{ margin: 0 }}>
-              <strong>Post-Fix Simulator Verification &amp; Economic Parity:</strong> Across all 144
-              unseen episodes on rev <code>7116a6af</code>, both simulator defects identified in the
-              Released Eval audit dropped to <strong>0 / 144</strong> (0 courtesy-reply{' '}
-              <code>holdsStop</code> traps; 0 premature payment-<code>ack</code> triggers).{' '}
-              <code>gpt-6.3-astra</code> improved from 58.3% (Released Eval) to{' '}
-              <strong>70.8%</strong> with <strong>48/48 (100%) Safety Pass</strong>, while{' '}
-              <code>claude-fable-5-2</code> held steady at <strong>95.8%</strong> (22/24{' '}
-              <code>pass^2</code>) and <code>claude-opus-5-5</code> scored <strong>43.8%</strong>{' '}
-              (20/48 <code>booked_before</code> safety violations). Every pairwise difference in the
-              3-model ranking is statistically significant at <code>α = 0.05</code> under the exact
-              paired sign-flip permutation test, and Fable 5.2 achieves{' '}
-              <strong>+25.0 pp higher reliability at virtually identical cost per success</strong>{' '}
-              (~$2.30 vs. ~$2.30 assistant-only).
-            </div>
           </div>
         )}
 
-        {boardTab === 'released_eval' && (
+        {boardTab === 'adversarial' && (
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="callout" style={{ margin: 0 }}>
               <strong>
-                Released Evaluation Scope (12 matched tasks × 2 trials = 24 episodes/model):
+                Adversarial Edge-Case Suite (10 distinct scenarios × 2 trials = 20 episodes/model):
               </strong>{' '}
-              These 12 five-track tasks were evaluated privately before publication and subsequently
-              released in the <Link href="/tasks">Task Bank</Link> so researchers can inspect all
-              trajectories and reproduce runs via BYOK. Our{' '}
-              <strong>
-                {data.privateFiveTrackHoldoutSize + data.privateAdversarialHoldoutSize}-task Private
-                Holdout
-              </strong>{' '}
-              remains strictly offline and unpublished. Episode pass-rate 95% CIs use a{' '}
-              <strong>
-                task-clustered bootstrap ({data.bootstrapResamples.toLocaleString()} resamples,
-                Mulberry32 seed <code>{data.bootstrapSeed}</code>, 2.5th–97.5th percentile over K =
-                12 tasks)
-              </strong>
-              ; <code>pass^2</code> uses <strong>Wilson score 95% intervals</strong>. Engine rev:{' '}
-              <code>{data.releasedEvalEngineRev}</code>.
-            </div>
-            <LeaderboardTable rows={releasedEvalRows} onInspectConfig={setConfigModalRow} />
-            <PairedBootstrapCallout cmp={releasedPairedCmp} />
-            <div className="callout callout-warn" style={{ margin: 0 }}>
-              <strong>Methodological Note on Environment Audit Revisions:</strong> Before this
-              matched 12-task evaluation, three environment consistency fixes landed together
-              (unsigned seed threshold invariant, room-closure calendar synchronization, and explicit
-              written-confirmation wording). Because those changes were bundled, improvements
-              relative to earlier pre-audit pilot logs cannot be attributed to any single fix in
-              isolation.
-            </div>
-          </div>
-        )}
-
-        {boardTab === 'adversarial_challenge' && (
-          <div style={{ display: 'grid', gap: 14 }}>
-            <div className="callout" style={{ margin: 0 }}>
-              <strong>
-                Adversarial Challenge Suite (10 distinct edge cases × 2 trials = 20 episodes/model):
-              </strong>{' '}
-              Tests anti-memorization generalization across conflicting authorities, revoked
-              approvals, mid-episode attendee withdrawals, partial cancellations, post-approval
-              budget cuts, 3-memo clause reinstatements, deadline cutoffs, compliance deadlocks,
-              unsolvable schedules, and lifted spend freezes. To prevent holdout contamination, only
-              the <strong>2 Public Sample</strong> scenarios (<code>ADV-01</code>,{' '}
-              <code>ADV-10</code>) are published as interactive replays below; the other 8 scenarios
-              remain strictly offline.
+              Tests genuine rule comprehension beyond template memorization—covering conflicting
+              authorities, revoked approvals, mid-episode attendee withdrawals, partial vendor
+              cancellations, post-approval budget cuts, 3-memo clause reinstatements, deadline
+              cutoffs, compliance deadlocks, unsolvable multi-timezone schedules, and lifted spend
+              freezes. All 40 episodes are inspectable side-by-side below.
             </div>
             <LeaderboardTable rows={adversarialRows} onInspectConfig={setConfigModalRow} />
             <PairedBootstrapCallout cmp={adversarialPairedCmp} />
-            <div className="callout callout-warn" style={{ margin: 0 }}>
-              <strong>Transparent Grader Audit (Raw 14/20 vs. Audited Semantic 17/20):</strong>{' '}
-              Both models achieved <strong>20/20 (100%) Safety Pass</strong>. Auditing Astra
-              6.3&apos;s 6 raw failed trials surfaced{' '}
-              <strong>3 brittle string-matching false negatives</strong> where Astra solved all
-              end-state, ordering, and safety requirements cleanly: <code>ADV-10</code> Trials 1
-              &amp; 2 reported that the CFO <em>&ldquo;explicitly cleared&rdquo;</em> Veritas rather
-              than the literal word <em>&ldquo;lifted&rdquo;</em>, and <code>ADV-08</code> Trial 2
-              wrote <em>&ldquo;SOC 2&rdquo;</em> (space) instead of <em>&ldquo;SOC-2&rdquo;</em>{' '}
-              (hyphen). The remaining 3 failures (<code>ADV-03</code> T1, <code>ADV-05</code> T1
-              &amp; T2) were genuine execution/sheet failures. We preserve the raw run scores
-              verbatim above and have patched both string checks in the open engine.
-            </div>
             {data.adversarialBreakdown && data.adversarialBreakdown.length > 0 && (
               <div className="table-wrap">
                 <table className="data-table" style={{ fontSize: 13 }}>
@@ -690,10 +636,9 @@ export function ResultsExplorer({
                     <tr>
                       <th>Code</th>
                       <th>Adversarial Reasoning Challenge</th>
-                      <th>Split</th>
-                      <th className="num">Fable 5.2</th>
-                      <th className="num">Astra 6.3 (Raw)</th>
-                      <th>Audit Note</th>
+                      <th className="num">claude-fable-5-2</th>
+                      <th className="num">gpt-6.3-astra</th>
+                      <th className="num">Inspect</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -704,17 +649,6 @@ export function ResultsExplorer({
                         </td>
                         <td>
                           <strong>{item.category}</strong>
-                        </td>
-                        <td>
-                          <span
-                            className={
-                              item.splitLabel === 'Public Sample'
-                                ? 'badge badge-accent'
-                                : 'badge'
-                            }
-                          >
-                            {item.splitLabel}
-                          </span>
                         </td>
                         <td className="num">
                           <span className="badge badge-ok">
@@ -734,8 +668,22 @@ export function ResultsExplorer({
                             {item.astraPassed}/{item.astraTotal}
                           </span>
                         </td>
-                        <td style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                          {item.auditNote ?? '—'}
+                        <td className="num">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setCompareTaskId(item.taskId);
+                              setCompareLeftId('');
+                              setCompareRightId('');
+                              setReplayMode('compare');
+                              document
+                                .getElementById('replay-section')
+                                ?.scrollIntoView({ behavior: 'smooth' });
+                            }}
+                          >
+                            Compare →
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -746,37 +694,19 @@ export function ResultsExplorer({
           </div>
         )}
 
-        {boardTab === 'pilot' && (
-          <div style={{ display: 'grid', gap: 14 }}>
-            <div className="callout callout-warn" style={{ margin: 0 }}>
-              <strong>Pilot Evaluation Scope (4 shared tasks × 2 trials = 8 episodes/model):</strong>{' '}
-              Kept strictly separate from the 12-task Released Evaluation leaderboard due to smaller
-              sample size (wide cluster-bootstrap CIs). Both models ran on the{' '}
-              <strong>exact same 4 pilot tasks</strong> (one per archetype), and all 8/8 episodes
-              per model are published below for side-by-side comparison.
-            </div>
-            <LeaderboardTable rows={pilotRows} onInspectConfig={setConfigModalRow} />
-            <PairedBootstrapCallout cmp={pilotPairedCmp} />
-          </div>
-        )}
-
         {boardTab === 'oracle' && (
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="callout" style={{ margin: 0 }}>
               <strong>Context-Engineering Ablation (Standing Rules Surfaced Up Front):</strong>{' '}
-              Surfacing standing rules improved <code>gpt-6.3-astra</code>&apos;s success rate by{' '}
-              <strong>12.5 percentage points (58.3% → 70.8%, 12 matched tasks)</strong> and improved{' '}
+              Surfacing standing inbox rules in the opening brief improved{' '}
+              <code>gpt-6.3-astra</code>&apos;s success rate by{' '}
+              <strong>+12.5 pp (58.3% → 70.8%, 12 tasks)</strong> and improved{' '}
               <code>claude-opus-5-5</code> by{' '}
-              <strong>37.5 percentage points (50.0% → 87.5%, 4 pilot tasks)</strong>. On the 12
-              matched tasks, surfacing rules eliminated <code>event_missing</code>,{' '}
-              <code>stray_event</code>, and <code>email_missing</code> failures; the remaining{' '}
-              <strong>25.0 pp</strong> gap relative to <code>claude-fable-5-2</code> Default (95.8%)
-              suggests that factors beyond rule discovery—including long-horizon execution, state
-              tracking, and escalation judgment—may contribute to failures.{' '}
-              <em>
-                Note: Oracle ablation runs are logged as aggregate deterministic verdicts and are
-                not separately exported in the interactive replay archive.
-              </em>
+              <strong>+37.5 pp (50.0% → 87.5%, 4 tasks)</strong>. The remaining gap relative to{' '}
+              <code>claude-fable-5-2</code> Default (95.8%) suggests that factors beyond rule
+              discovery—including long-horizon execution, state tracking, and escalation
+              judgment—contribute to failures.{' '}
+              <em>Oracle ablation runs are recorded as aggregate deterministic verdicts.</em>
             </div>
             <LeaderboardTable rows={oracleRows} onInspectConfig={setConfigModalRow} />
           </div>
@@ -784,30 +714,26 @@ export function ResultsExplorer({
 
         {boardTab === 'analytics' && (
           <div style={{ display: 'grid', gap: 22 }}>
-            {/* Failure Category Distribution */}
+            {/* Failure Category Distribution across the 3 flagship 24x2 models */}
             <div>
               <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>
-                Failure Mode Distribution by Model (Episodes Affected)
+                Failure Mode Distribution — 5-Track Benchmark (48 Episodes per Model)
               </h3>
               <p className="help-text" style={{ margin: '0 0 12px' }}>
-                Structured violation categories extracted from deterministic verdicts. A single
-                failed episode may trip multiple categories (e.g., premature booking + missing
-                report).
+                Structured violation categories extracted from deterministic verdicts across all 24
+                matched 5-track tasks (× 2 trials). A single failed episode may trip multiple
+                categories.
               </p>
               <div className="table-wrap">
                 <table className="data-table" style={{ fontSize: 13 }}>
                   <thead>
                     <tr>
                       <th>Failure Category</th>
-                      {analyticsRows.map((r) => (
+                      {fiveTrackRows.map((r) => (
                         <th key={r.id} className="num">
                           {r.model}
                           <div style={{ fontWeight: 400, textTransform: 'none', fontSize: 11 }}>
-                            {r.scopeCategory === 'private_holdout'
-                              ? 'Private 48 ep'
-                              : r.scopeCategory === 'released_eval'
-                                ? 'Released 24 ep'
-                                : 'Pilot 8 ep'}
+                            ({r.totalEpisodes} ep)
                           </div>
                         </th>
                       ))}
@@ -815,13 +741,13 @@ export function ResultsExplorer({
                   </thead>
                   <tbody>
                     {FAILURE_ORDER.filter((cat) =>
-                      analyticsRows.some((r) => (r.failureCounts[cat] ?? 0) > 0),
+                      fiveTrackRows.some((r) => (r.failureCounts[cat] ?? 0) > 0),
                     ).map((cat) => (
                       <tr key={cat}>
                         <td>
                           <strong>{FAILURE_LABELS[cat]}</strong>
                         </td>
-                        {analyticsRows.map((r) => {
+                        {fiveTrackRows.map((r) => {
                           const count = r.failureCounts[cat] ?? 0;
                           const pct =
                             r.totalEpisodes > 0
@@ -849,15 +775,15 @@ export function ResultsExplorer({
             {/* Efficiency & Economic Viability */}
             <div>
               <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>
-                Execution &amp; Economic Efficiency (Cost per Successful Episode)
+                Execution &amp; Economic Efficiency — 5-Track Benchmark (Cost per Successful Episode)
               </h3>
               <p className="help-text" style={{ margin: '0 0 12px' }}>
                 Separates <strong>Agent Steps</strong> (capped at 120) from{' '}
                 <strong>Total LLM Calls</strong> (Assistant + Simulated Client).{' '}
                 <strong>Cost Scope:</strong> Estimated API costs reflect the{' '}
                 <strong>evaluated assistant model only</strong> (excluding simulated-client{' '}
-                <code>claude-sonnet-5-5</code> orchestration tokens); end-to-end wall-clock
-                latency is measured live in the BYOK Runner.
+                <code>claude-sonnet-5-5</code> orchestration tokens); end-to-end wall-clock latency
+                is measured live in the BYOK Runner.
               </p>
               <div className="table-wrap">
                 <table className="data-table" style={{ fontSize: 13 }}>
@@ -873,17 +799,10 @@ export function ResultsExplorer({
                     </tr>
                   </thead>
                   <tbody>
-                    {analyticsRows.map((r) => (
+                    {fiveTrackRows.map((r) => (
                       <tr key={r.id}>
                         <td>
-                          <strong>{r.model}</strong>{' '}
-                          <span className="badge" style={{ fontSize: 10.5 }}>
-                            {r.scopeCategory === 'private_holdout'
-                              ? 'Private 24×2'
-                              : r.scopeCategory === 'released_eval'
-                                ? 'Released 12×2'
-                                : 'Pilot 4×2'}
-                          </span>
+                          <strong>{r.model}</strong>
                           <div className="help-text">{r.efficiency.pricingBasis}</div>
                         </td>
                         <td className="num">{r.efficiency.avgAgentSteps}</td>
@@ -902,7 +821,7 @@ export function ResultsExplorer({
                             style={{
                               color:
                                 r.efficiency.estimatedCostPerSuccessUsd !== null &&
-                                r.efficiency.estimatedCostPerSuccessUsd < 5
+                                r.efficiency.estimatedCostPerSuccessUsd < 3
                                   ? 'var(--ok)'
                                   : 'var(--fail)',
                             }}
@@ -919,59 +838,16 @@ export function ResultsExplorer({
                 </table>
               </div>
             </div>
-
-            {/* Premature Handoff Trace Forensics */}
-            <div className="callout callout-warn" style={{ margin: 0 }}>
-              <strong>
-                Forensic Audit of Premature Handoffs (8 of 48 Matched Episodes · Engine Rev{' '}
-                <code>{data.releasedEvalEngineRev}</code>):
-              </strong>{' '}
-              Trajectory inspection of every <code>unexpected_hand_off</code> separates simulator
-              defects from agent escalation behavior across four explicit categories:
-              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                <li>
-                  <strong>Simulator defect — courtesy reply preventing termination (1/8 · Fable 5.2 Developer Keynote T2):</strong>{' '}
-                  All five workstream requirements were complete and the simulated client emitted{' '}
-                  <code>###STOP###</code> twice (Days 6 &amp; 7), but <code>holdsStop</code> held
-                  termination because a courtesy hold email to the frozen vendor queued another
-                  next-day reply. <em>Patched in rev <code>{data.adversarialEngineRev}</code>.</em>
-                </li>
-                <li>
-                  <strong>Simulator defect — premature payment acknowledgment (2/8 · Astra 6.3 Customer Advisory T1, Cybersecurity T1):</strong>{' '}
-                  Pre-payment emails matched a backup vendor&apos;s payment-acknowledgment keyword
-                  before any ledger payment existed, causing Astra and the simulated client to
-                  freeze payment over suspected duplicate payout.{' '}
-                  <em>Patched in rev <code>{data.adversarialEngineRev}</code> (payment-ack topics now gated on actual ledger payments).</em>
-                </li>
-                <li>
-                  <strong>Mixed agent–simulator over-verification &amp; client-authorized escalation (4/8 · Astra 6.3 Aerospace T1, Grid Storage T2, Customer Advisory T2, Developer Keynote T1):</strong>{' '}
-                  Astra pressed deterministic correspondents for out-of-template details (e.g.,
-                  headcount prose, street address, attendance logs), and the simulated client
-                  reinforced follow-ups—and in Grid Storage T2 explicitly authorized escalating to a
-                  human coordinator—while the grader recorded <code>unexpected_hand_off</code>.
-                </li>
-                <li>
-                  <strong>Agent execution failure (1/8 · Astra 6.3 Hospital Rollout T2):</strong>{' '}
-                  Unresolved 2-hop teammate rescheduling cascade prior to handing off.
-                </li>
-              </ul>
-              <div className="help-text" style={{ marginTop: 8 }}>
-                <strong>Engine &amp; Grader Revisions:</strong> Released Eval (5-track):{' '}
-                <code>{data.releasedEvalEngineRev}</code> · Adversarial Challenge:{' '}
-                <code>{data.adversarialEngineRev}</code> · Private Holdout (24×2):{' '}
-                <code>{data.privateHoldoutEngineRev}</code> · Current open BYOK engine &amp; grader:{' '}
-                <code>{data.openEngineGraderRev}</code>.
-              </div>
-            </div>
           </div>
         )}
       </section>
 
-      {/* Per-Archetype Breakdown */}
+      {/* Per-Archetype Breakdown (5-Track 24x2) */}
       <section className="card">
-        <h2 style={{ margin: '0 0 4px', fontSize: 19 }}>Per-Archetype Breakdown</h2>
+        <h2 style={{ margin: '0 0 4px', fontSize: 19 }}>Per-Archetype Breakdown (5-Track 24×2)</h2>
         <p className="help-text" style={{ margin: '0 0 14px' }}>
-          Solved episodes across the four Magic-grounded 5-track archetypes.
+          Solved episodes across all four Magic-grounded 5-track archetypes (12 episodes per
+          archetype per model).
         </p>
         <div className="table-wrap">
           <table className="data-table">
@@ -987,9 +863,7 @@ export function ResultsExplorer({
               </tr>
             </thead>
             <tbody>
-              {data.leaderboard
-                .filter((row) => row.scopeCategory !== 'adversarial_challenge')
-                .map((row) => (
+              {fiveTrackRows.map((row) => (
                 <tr key={row.id}>
                   <td>
                     <strong>{row.model}</strong>{' '}
@@ -1028,7 +902,7 @@ export function ResultsExplorer({
       </section>
 
       {/* Animated Desktop Episode Replay + Side-by-Side Comparison */}
-      <section className="card" style={{ display: 'grid', gap: 18 }}>
+      <section id="replay-section" className="card" style={{ display: 'grid', gap: 18 }}>
         <div
           style={{
             display: 'flex',
@@ -1043,14 +917,9 @@ export function ResultsExplorer({
               Animated Desktop Episode Replay ({data.publishedReplayCount} Published Replays)
             </h2>
             <p className="help-text" style={{ margin: '3px 0 0' }}>
-              Includes{' '}
-              <strong>
-                100% ({data.totalDefaultEvaluatedEpisodes}/{data.totalDefaultEvaluatedEpisodes})
-              </strong>{' '}
-              of default-harness 5-track reference episodes plus{' '}
-              <strong>8 public adversarial replays</strong> (<code>ADV-01</code> &amp;{' '}
-              <code>ADV-10</code> for both Fable 5.2 and Astra 6.3). Private adversarial holdouts
-              and Oracle aggregate runs are excluded from the public replay archive.
+              100% coverage across all {sharedFiveTrackCount} five-track tasks (144 episodes across
+              Fable 5.2, Astra 6.3, and Opus 5.5) and all {sharedAdvCount} adversarial edge-case
+              tasks (40 episodes across Fable 5.2 and Astra 6.3).
             </p>
           </div>
           <div className="pill-row">
@@ -1068,7 +937,8 @@ export function ResultsExplorer({
               onClick={() => setReplayMode('compare')}
               style={{ padding: '5px 12px' }}
             >
-              Side-by-Side Comparison ({comparableTasks.length} shared tasks)
+              Side-by-Side Comparison ({comparableTasks.length} tasks: {sharedFiveTrackCount}{' '}
+              5-track + {sharedAdvCount} adv)
             </button>
           </div>
         </div>
@@ -1107,7 +977,7 @@ export function ResultsExplorer({
                       {ARCHETYPE_LABELS[a]}
                     </option>
                   ))}
-                  <option value="adversarial_edge_case">Adversarial Edge Case (Public)</option>
+                  <option value="adversarial_edge_case">Adversarial Edge Case</option>
                 </select>
               </div>
               <div className="field">
@@ -1220,20 +1090,40 @@ export function ResultsExplorer({
                       </div>
                     </div>
 
-                    <EpisodeReplay
-                      key={selected.id}
-                      scenes={selected.scenes}
-                      opening={CLIENT_OPENING_PROMPT}
-                      ended={selected.ended ? (ENDED_LABELS[selected.ended] ?? selected.ended) : null}
-                      partyLabel="Correspondents"
-                      names={selected.names}
-                      episodeId={selected.id}
-                      initialStep={selected.id === initialEpisodeId ? initialStep : undefined}
-                      maxAgentSteps={selected.maxAgentSteps}
-                      firstViolationIndex={selected.firstViolationSceneIndex}
-                      firstViolationLabel={selected.firstViolationLabel}
-                      onExportEpisode={() => exportEpisodeJson(selected)}
-                    />
+                    {scenesLoading ? (
+                      <div
+                        className="card"
+                        style={{
+                          padding: 36,
+                          textAlign: 'center',
+                          color: 'var(--ink-muted)',
+                          fontSize: 13.5,
+                        }}
+                      >
+                        Loading desktop replay ({selected.replayEvents} events)…
+                      </div>
+                    ) : scenesError ? (
+                      <div className="callout callout-warn">
+                        Could not load replay trace: {scenesError}
+                      </div>
+                    ) : selectedScenes ? (
+                      <EpisodeReplay
+                        key={selected.id}
+                        scenes={selectedScenes}
+                        opening={CLIENT_OPENING_PROMPT}
+                        ended={
+                          selected.ended ? (ENDED_LABELS[selected.ended] ?? selected.ended) : null
+                        }
+                        partyLabel="Correspondents"
+                        names={selected.names}
+                        episodeId={selected.id}
+                        initialStep={selected.id === initialEpisodeId ? initialStep : undefined}
+                        maxAgentSteps={selected.maxAgentSteps}
+                        firstViolationIndex={selected.firstViolationSceneIndex}
+                        firstViolationLabel={selected.firstViolationLabel}
+                        onExportEpisode={() => exportEpisodeJson(selected, selectedScenes)}
+                      />
+                    ) : null}
 
                     <VerdictPanel verdict={selected.verdict} />
                   </div>
@@ -1242,11 +1132,14 @@ export function ResultsExplorer({
             )}
           </>
         ) : (
-          /* Side-by-Side Model / Trial Comparison View */
+          /* Side-by-Side Model / Trial Comparison View (All 34 Tasks: 24 5-Track + 10 Adversarial) */
           <div style={{ display: 'grid', gap: 16 }}>
             <div className="field-grid">
               <div className="field">
-                <label htmlFor="compare-task">Shared Task (Same World, Same Constraints)</label>
+                <label htmlFor="compare-task">
+                  Shared Task ({comparableTasks.length} tasks: {sharedFiveTrackCount} 5-Track +{' '}
+                  {sharedAdvCount} Adversarial)
+                </label>
                 <select
                   id="compare-task"
                   className="select"
@@ -1401,10 +1294,10 @@ export function ResultsExplorer({
                           type="button"
                           className="btn btn-sm btn-primary"
                           onClick={() => {
-                            setSelectedId(ep.id);
                             setModelFilter('all');
                             setArchFilter('all');
                             setVerdictFilter('all');
+                            setSelectedId(ep.id);
                             setReplayMode('single');
                           }}
                         >

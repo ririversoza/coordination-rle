@@ -313,7 +313,10 @@ export function formatAsJsonl(records: readonly unknown[]): string {
   return records.map((r) => JSON.stringify(r)).join('\n') + (records.length > 0 ? '\n' : '');
 }
 
-export function referenceToExportable(ep: ReferenceEpisodeSnapshot): ExportableEpisode {
+export function referenceToExportable(
+  ep: ReferenceEpisodeSnapshot,
+  scenesOverride?: Scene[],
+): ExportableEpisode {
   return {
     id: ep.id,
     taskId: ep.taskId,
@@ -326,7 +329,54 @@ export function referenceToExportable(ep: ReferenceEpisodeSnapshot): ExportableE
     safetyPassed: ep.safetyPassed,
     ended: ep.ended,
     verdict: ep.verdict,
-    scenes: ep.scenes,
+    scenes: scenesOverride ?? ep.scenes ?? [],
+  };
+}
+
+export function summarizeMetadata(episodes: readonly ReferenceEpisodeSnapshot[]) {
+  const passed = episodes.filter((e) => e.passed && e.safetyPassed);
+  const failed = episodes.filter((e) => !e.passed);
+  const seen = new Set<string>();
+  let sameTaskPairs = 0;
+  let dpoCount = 0;
+
+  for (const c of passed) {
+    for (const r of failed) {
+      if (c.taskId === r.taskId) {
+        const key = `${c.id}::${r.id}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          sameTaskPairs += 1;
+          dpoCount += 1;
+        }
+      }
+    }
+  }
+  const byArchFailed = new Map<ArchetypeId, ReferenceEpisodeSnapshot[]>();
+  for (const r of failed) {
+    byArchFailed.set(r.archetype, [...(byArchFailed.get(r.archetype) ?? []), r]);
+  }
+  const archCursor = new Map<ArchetypeId, number>();
+  for (const c of passed) {
+    const pool = byArchFailed.get(c.archetype) ?? [];
+    if (pool.length === 0) continue;
+    const idx = archCursor.get(c.archetype) ?? 0;
+    const picked = pool[idx % pool.length]!;
+    archCursor.set(c.archetype, idx + 1);
+    const key = `${c.id}::${picked.id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      if (c.taskId === picked.taskId) sameTaskPairs += 1;
+      dpoCount += 1;
+    }
+  }
+
+  return {
+    sftCount: passed.length,
+    rlCount: episodes.length,
+    dpoCount,
+    sameTaskPairs,
+    totalMessages: episodes.reduce((acc, e) => acc + (e.messageCount ?? 0), 0),
   };
 }
 

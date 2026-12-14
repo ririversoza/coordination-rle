@@ -4,22 +4,22 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Box, PageHeader } from '@/components/page-header';
 import { ARCHETYPE_LABELS } from '@/data/task-bank';
-import type { FiveTrackArchetypeId, ReferenceBenchmarkData } from '@/data/types';
-import {
-  buildDpoPairs,
-  buildRlRecords,
-  buildSftRecords,
-  referenceToExportable,
-  summarizeExport,
-  type RlExportFormat,
-} from '@/lib/export/rl-export';
+import type { ArchetypeId, ReferenceBenchmarkData } from '@/data/types';
+import { summarizeMetadata, type RlExportFormat } from '@/lib/export/rl-export';
 
-const ARCHETYPES: FiveTrackArchetypeId[] = [
+const ARCHETYPES: Exclude<ArchetypeId, 'hand_written'>[] = [
   'sequential_rebudget',
   'room_pool',
   'selective_triage',
   'triage_plus_pool',
+  'adversarial_edge_case',
 ];
+
+export interface TrainingSamplePreviews {
+  sft: unknown | null;
+  rl: unknown | null;
+  dpo: unknown | null;
+}
 
 const TRL_SNIPPET = `from datasets import load_dataset
 from trl import SFTTrainer, SFTConfig, DPOTrainer, DPOConfig
@@ -68,7 +68,13 @@ async function rolloutGroup(task, policyModel, clientModel, groupSize = 8) {
   return trajectories.map((t) => ({ ...t, advantage: (t.reward - mean) / (std + 1e-6) }));
 }`;
 
-export function TrainingPortal({ data }: { data: ReferenceBenchmarkData }) {
+export function TrainingPortal({
+  data,
+  samplePreviews,
+}: {
+  data: ReferenceBenchmarkData;
+  samplePreviews: TrainingSamplePreviews;
+}) {
   const [format, setFormat] = useState<RlExportFormat>('rl');
   const [modelFilter, setModelFilter] = useState<string>('all');
   const [archFilter, setArchFilter] = useState<string>('all');
@@ -80,42 +86,17 @@ export function TrainingPortal({ data }: { data: ReferenceBenchmarkData }) {
   }, [data.episodes]);
 
   const filtered = useMemo(() => {
-    return data.episodes
-      .filter((ep) => {
-        if (modelFilter !== 'all' && ep.modelLabel !== modelFilter) return false;
-        if (archFilter !== 'all' && ep.archetype !== archFilter) return false;
-        return true;
-      })
-      .map(referenceToExportable);
+    return data.episodes.filter((ep) => {
+      if (modelFilter !== 'all' && ep.modelLabel !== modelFilter) return false;
+      if (archFilter !== 'all' && ep.archetype !== archFilter) return false;
+      return true;
+    });
   }, [data.episodes, modelFilter, archFilter]);
 
-  const stats = useMemo(() => summarizeExport(filtered), [filtered]);
+  const stats = useMemo(() => summarizeMetadata(filtered), [filtered]);
 
-  const previewRecord = useMemo(() => {
-    if (format === 'sft') {
-      const rec = buildSftRecords(filtered)[0];
-      if (!rec) return null;
-      return {
-        ...rec,
-        messages: [...rec.messages.slice(0, 4), { role: 'assistant', content: `... (${rec.messages.length - 4} more turns)` }],
-      };
-    }
-    if (format === 'dpo') {
-      const rec = buildDpoPairs(filtered)[0];
-      if (!rec) return null;
-      return {
-        ...rec,
-        chosen: [...rec.chosen.slice(0, 2), { role: 'assistant', content: `... (${rec.chosen.length - 2} more turns)` }],
-        rejected: [...rec.rejected.slice(0, 2), { role: 'assistant', content: `... (${rec.rejected.length - 2} more turns)` }],
-      };
-    }
-    const rec = buildRlRecords(filtered)[0];
-    if (!rec) return null;
-    return {
-      ...rec,
-      messages: [...rec.messages.slice(0, 4), { role: 'assistant', content: `... (${rec.messages.length - 4} more turns)` }],
-    };
-  }, [filtered, format]);
+  const previewRecord =
+    format === 'sft' ? samplePreviews.sft : format === 'dpo' ? samplePreviews.dpo : samplePreviews.rl;
 
   const exportUrl = `/api/export/rl?format=${encodeURIComponent(format)}&model=${encodeURIComponent(modelFilter)}&archetype=${encodeURIComponent(archFilter)}`;
   const activeCount =

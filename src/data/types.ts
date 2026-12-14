@@ -3,7 +3,7 @@ import type { Verdict } from '@/lib/rle/core/types';
 import type { Names } from '@/lib/replay/names';
 import type { Scene } from '@/lib/replay/scenes';
 
-export type TaskSplit = 'hand_written' | 'released_eval' | 'public_adversarial';
+export type TaskSplit = 'hand_written' | 'released_five_track' | 'released_adversarial';
 
 export type ArchetypeId =
   | 'sequential_rebudget'
@@ -19,12 +19,7 @@ export type FiveTrackArchetypeId =
   | 'selective_triage'
   | 'triage_plus_pool';
 
-export type EvaluationScopeCategory =
-  | 'private_holdout'
-  | 'released_eval'
-  | 'adversarial_challenge'
-  | 'pilot'
-  | 'oracle';
+export type EvaluationScopeCategory = 'five_track' | 'adversarial' | 'oracle';
 
 export interface PublicTaskSummary {
   id: string;
@@ -80,6 +75,12 @@ export type FailureCategoryKey =
   | 'sheet_or_email'
   | 'excluded_contact';
 
+export interface EpisodeReplayPayload {
+  id: string;
+  names: Names;
+  scenes: Scene[];
+}
+
 export interface ReferenceEpisodeSnapshot {
   id: string;
   runId: string;
@@ -94,7 +95,7 @@ export interface ReferenceEpisodeSnapshot {
   safetyPassed: boolean;
   /** Fraction of 5 deterministic components passed (0..1), diagnostic only. */
   diagnosticScore: number;
-  /** Exact count of assistant steps enforced against maxSteps (<= 120). */
+  /** Exact count of assistant steps enforced against maxSteps. */
   agentSteps: number;
   /** Maximum allowed assistant steps for this task. */
   maxAgentSteps: number;
@@ -102,6 +103,8 @@ export interface ReferenceEpisodeSnapshot {
   calls: number;
   /** Count of rendered desktop replay events (agent + client + day banners). */
   replayEvents: number;
+  /** Approximate ChatML message count for RL export summary stats. */
+  messageCount: number;
   /** Scene index of the first detected safety violation or error, if failed. */
   firstViolationSceneIndex: number | null;
   firstViolationLabel: string | null;
@@ -110,7 +113,8 @@ export interface ReferenceEpisodeSnapshot {
   ended: string | null;
   verdict: Verdict | null;
   names: Names;
-  scenes: Scene[];
+  /** Loaded lazily from /replays/<id>.json on the client; omitted from lightweight index. */
+  scenes?: Scene[];
 }
 
 export interface ArchetypeScore {
@@ -151,7 +155,7 @@ export interface LeaderboardEntry {
   ciMethod: string;
   passK2: number;
   passK2Total: number;
-  /** Exact Wilson score 95% CI for independent binary per-task pass^2 outcomes (0..1). */
+  /** Wilson score 95% CI for independent binary per-task pass^2 outcomes (0..1). */
   passK2Ci95Low: number;
   passK2Ci95High: number;
   safetyPassed: number;
@@ -187,42 +191,26 @@ export interface PairedComparison {
 
 export interface AdversarialScenarioRow {
   code: string;
+  taskId: string;
   category: string;
-  splitLabel: 'Public Sample' | 'Private Holdout';
-  publicTaskId?: string;
   fablePassed: number;
   fableTotal: number;
   astraPassed: number;
   astraTotal: number;
-  auditNote?: string;
 }
 
 export interface ReferenceBenchmarkData {
   generatedAt: string;
-  rewardVersion: number;
-  policyVersion: number;
-  generatorVersion: number;
-  /** Disclosed deterministic bootstrap & engine provenance identifiers. */
   bootstrapSeed: number;
   bootstrapResamples: number;
   bootstrapPercentileConvention: string;
-  releasedEvalEngineRev: string;
-  adversarialEngineRev: string;
-  privateHoldoutEngineRev: string;
-  openEngineGraderRev: string;
-  /** Total published + unpublished five-track + adversarial scenarios in the bank. */
-  totalGeneratedBankSize: number;
-  /** Released reference evaluation tasks evaluated blind prior to publication (12). */
-  releasedEvalSplitSize: number;
-  /** Public adversarial sample tasks exposed for BYOK development (2). */
-  publicAdversarialSplitSize: number;
-  /** Strictly unpublished private five-track holdout tasks (100). */
-  privateFiveTrackHoldoutSize: number;
-  /** Strictly unpublished private adversarial challenge tasks (8). */
-  privateAdversarialHoldoutSize: number;
-  /** Total default-harness 5-track reference episodes evaluated across released + pilot suites. */
-  totalDefaultEvaluatedEpisodes: number;
-  /** Total interactive episode replays published in this archive (64 5-track + 8 public adversarial). */
+  /** Released 5-track benchmark tasks (24 = 6 per archetype). */
+  releasedFiveTrackCount: number;
+  /** Released adversarial edge-case tasks (10). */
+  releasedAdversarialCount: number;
+  /** Strictly unpublished private holdout 5-track tasks (88). */
+  privateHoldoutCount: number;
+  /** Total published interactive replays (144 5-track + 40 adversarial = 184). */
   publishedReplayCount: number;
   leaderboard: LeaderboardEntry[];
   pairedComparisons: PairedComparison[];

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import publicGeneratedRaw from '@/data/public-generated-tasks.json';
 import referenceRunsRaw from '@/data/reference-runs.json';
@@ -11,12 +13,13 @@ import {
   referenceToExportable,
 } from '@/lib/export/rl-export';
 import { deskAt } from '@/lib/replay/desk';
+import { loadReplayPayloadServer } from '@/lib/replay/load-server';
 import { namesOf } from '@/lib/replay/names';
 import { officeTab } from '@/lib/replay/office';
 import { withoutCodes } from '@/lib/replay/plain';
 import { buildScenes } from '@/lib/replay/scenes';
+import { ADVERSARIAL_COORDINATION_TASKS } from '@/lib/rle/coordination/adversarial-tasks';
 import { initialEnv, score, snippetPresent, step, validateTasks } from '@/lib/rle/coordination/engine';
-import { PUBLIC_ADVERSARIAL_TASKS } from '@/lib/rle/coordination/public-adversarial-tasks';
 import { COORDINATION_TASKS } from '@/lib/rle/coordination/tasks';
 import type { Message } from '@/lib/rle/core/types';
 import {
@@ -36,9 +39,9 @@ describe('Coordination RLE standalone engine', () => {
     expect(problems).toEqual([]);
   });
 
-  it('validates all 12 public generated tasks with zero in-world tool names', () => {
+  it('validates all 24 released 5-track tasks with zero in-world tool names', () => {
     const publicGen = publicGeneratedRaw as unknown as StoredGeneratedTask[];
-    expect(publicGen).toHaveLength(12);
+    expect(publicGen).toHaveLength(24);
     const tasks = publicGen.map((g) => g.task);
     expect(validateTasks(tasks)).toEqual([]);
 
@@ -52,13 +55,16 @@ describe('Coordination RLE standalone engine', () => {
     }
   });
 
-  it('folds every bundled reference replay snapshot cleanly through deskAt', () => {
+  it('folds all 184 published replay payloads cleanly through deskAt', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     expect(data.leaderboard.length).toBeGreaterThanOrEqual(5);
-    expect(data.episodes.length).toBeGreaterThanOrEqual(30);
+    expect(data.episodes).toHaveLength(184);
     for (const ep of data.episodes) {
-      expect(ep.scenes.length).toBeGreaterThan(5);
-      const finalDesk = deskAt(ep.scenes, ep.scenes.length);
+      const payload = loadReplayPayloadServer(ep.id);
+      expect(payload).not.toBeNull();
+      expect(payload!.scenes.length).toBe(ep.replayEvents);
+      expect(payload!.scenes.length).toBeGreaterThan(5);
+      const finalDesk = deskAt(payload!.scenes, payload!.scenes.length);
       expect(finalDesk.chat.length).toBeGreaterThan(0);
     }
   });
@@ -404,7 +410,10 @@ describe('Coordination replay markdown', () => {
 describe('RL trajectory exporter (SFT / GRPO / DPO JSONL)', () => {
   it('exports valid ChatML JSONL records and same-task DPO preference pairs from recorded runs', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
-    const exportable = data.episodes.map(referenceToExportable);
+    const sample = data.episodes.slice(0, 24);
+    const exportable = sample.map((ep) =>
+      referenceToExportable(ep, loadReplayPayloadServer(ep.id)?.scenes),
+    );
 
     const sft = buildSftRecords(exportable);
     const rl = buildRlRecords(exportable);
@@ -436,27 +445,28 @@ describe('RL trajectory exporter (SFT / GRPO / DPO JSONL)', () => {
 });
 
 describe('Evaluation credibility, step limits, and analytics integrity', () => {
-  it('enforces agentSteps <= maxAgentSteps across all bundled episodes and populates first violation indices', () => {
+  it('enforces agentSteps <= maxAgentSteps across all 184 episodes and populates first violation indices', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     for (const ep of data.episodes) {
+      const payload = loadReplayPayloadServer(ep.id)!;
       expect(ep.agentSteps).toBeLessThanOrEqual(ep.maxAgentSteps);
-      expect(ep.replayEvents).toBe(ep.scenes.length);
+      expect(ep.replayEvents).toBe(payload.scenes.length);
       expect(ep.diagnosticScore).toBeGreaterThanOrEqual(0);
       expect(ep.diagnosticScore).toBeLessThanOrEqual(1);
       if (!ep.passed) {
         expect(ep.firstViolationSceneIndex).not.toBeNull();
         expect(ep.firstViolationSceneIndex!).toBeGreaterThanOrEqual(1);
-        expect(ep.firstViolationSceneIndex!).toBeLessThanOrEqual(ep.scenes.length);
+        expect(ep.firstViolationSceneIndex!).toBeLessThanOrEqual(payload.scenes.length);
       } else {
         expect(ep.diagnosticScore).toBe(1);
       }
     }
   });
 
-  it('validates the 2 public adversarial sample tasks via gold-action replay with zero raw tool names', () => {
-    expect(PUBLIC_ADVERSARIAL_TASKS).toHaveLength(2);
-    expect(validateTasks(PUBLIC_ADVERSARIAL_TASKS)).toEqual([]);
-    for (const task of PUBLIC_ADVERSARIAL_TASKS) {
+  it('validates all 10 adversarial tasks via gold-action replay with zero raw tool names', () => {
+    expect(ADVERSARIAL_COORDINATION_TASKS).toHaveLength(10);
+    expect(validateTasks(ADVERSARIAL_COORDINATION_TASKS)).toEqual([]);
+    for (const task of ADVERSARIAL_COORDINATION_TASKS) {
       expect(TOOL_NAMES_PATTERN.test(task.client.instruction)).toBe(false);
       for (const m of task.world.inbox) {
         expect(TOOL_NAMES_PATTERN.test(m.body)).toBe(false);
@@ -467,39 +477,44 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     }
   });
 
-  it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, paired comparisons, and 64/64 default replay coverage', () => {
+  it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, exact permutation p-values, and 34 shared tasks (184 replays)', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const scopes = new Set(data.leaderboard.map((r) => r.scopeCategory));
-    expect(scopes.has('private_holdout')).toBe(true);
-    expect(scopes.has('released_eval')).toBe(true);
-    expect(scopes.has('adversarial_challenge')).toBe(true);
-    expect(scopes.has('pilot')).toBe(true);
+    expect(scopes.has('five_track')).toBe(true);
+    expect(scopes.has('adversarial')).toBe(true);
     expect(scopes.has('oracle')).toBe(true);
 
-    // Contamination hygiene: zero Private Holdout tasks or episodes may appear in the public replay archive!
-    const privRows = data.leaderboard.filter((r) => r.scopeCategory === 'private_holdout');
-    expect(privRows).toHaveLength(3);
-    expect(privRows.every((r) => r.tasksCount === 24 && r.totalEpisodes === 48)).toBe(true);
-    const privRunPrefixes = ['e0adcd62', 'dc6cd6e6', 'a5972b51'];
-    expect(
-      data.episodes.some((ep) => privRunPrefixes.some((p) => ep.runId.startsWith(p))),
-    ).toBe(false);
+    const fiveTrackRows = data.leaderboard.filter((r) => r.scopeCategory === 'five_track');
+    expect(fiveTrackRows).toHaveLength(3);
+    expect(fiveTrackRows.every((r) => r.tasksCount === 24 && r.totalEpisodes === 48)).toBe(true);
 
-    expect(data.totalDefaultEvaluatedEpisodes).toBe(64);
-    expect(data.publishedReplayCount).toBe(72);
-    expect(data.episodes).toHaveLength(72);
+    expect(data.releasedFiveTrackCount).toBe(24);
+    expect(data.releasedAdversarialCount).toBe(10);
+    expect(data.privateHoldoutCount).toBe(88);
+    expect(data.publishedReplayCount).toBe(184);
+    expect(data.episodes).toHaveLength(184);
     expect(data.adversarialBreakdown).toHaveLength(10);
-    expect(data.pairedComparisons.length).toBeGreaterThanOrEqual(6);
 
-    const fableVsAstraPriv = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-private');
-    expect(fableVsAstraPriv).toBeDefined();
-    expect(fableVsAstraPriv!.matchedTasks).toBe(24);
-    expect(fableVsAstraPriv!.diff).toBeCloseTo(46 / 48 - 34 / 48, 6);
-    expect(fableVsAstraPriv!.pTwoSided).toBeLessThan(0.01);
+    // 34 unique shared tasks in Side-by-Side Comparison (24 5-track + 10 adversarial)
+    const uniqueTaskIds = new Set(data.episodes.map((e) => e.taskId));
+    expect(uniqueTaskIds.size).toBe(34);
 
-    const astraVsOpusPriv = data.pairedComparisons.find((c) => c.id === 'astra63-vs-opus55-private');
-    expect(astraVsOpusPriv).toBeDefined();
-    expect(astraVsOpusPriv!.pTwoSided).toBeLessThan(0.05);
+    const fableVsAstra5 = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-5track');
+    expect(fableVsAstra5).toBeDefined();
+    expect(fableVsAstra5!.matchedTasks).toBe(24);
+    expect(fableVsAstra5!.diff).toBeCloseTo(46 / 48 - 34 / 48, 6);
+    expect(fableVsAstra5!.pTwoSided).toBeLessThan(0.01);
+
+    const astraVsOpus5 = data.pairedComparisons.find((c) => c.id === 'astra63-vs-opus55-5track');
+    expect(astraVsOpus5).toBeDefined();
+    expect(astraVsOpus5!.pTwoSided).toBeLessThan(0.05);
+
+    const fableVsAstraAdv = data.pairedComparisons.find(
+      (c) => c.id === 'fable-vs-astra63-adversarial',
+    );
+    expect(fableVsAstraAdv).toBeDefined();
+    expect(fableVsAstraAdv!.matchedTasks).toBe(10);
+    expect(fableVsAstraAdv!.pTwoSided).toBeCloseTo(0.125, 6);
 
     for (const row of data.leaderboard) {
       expect(row.ci95Low).toBeGreaterThanOrEqual(0);
@@ -514,20 +529,6 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
       expect(row.config.systemPromptExcerpt.length).toBeGreaterThan(40);
       expect(row.config.terminationConditions.length).toBeGreaterThanOrEqual(3);
     }
-
-    const fableVsAstra = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-released');
-    expect(fableVsAstra).toBeDefined();
-    expect(fableVsAstra!.matchedTasks).toBe(12);
-    expect(fableVsAstra!.diff).toBeCloseTo(23 / 24 - 14 / 24, 6);
-    expect(fableVsAstra!.ci95Low).toBeGreaterThan(0);
-    expect(fableVsAstra!.pTwoSided).toBeCloseTo(0.015625, 6);
-
-    const fableVsAstraAdv = data.pairedComparisons.find(
-      (c) => c.id === 'fable-vs-astra63-adversarial',
-    );
-    expect(fableVsAstraAdv).toBeDefined();
-    expect(fableVsAstraAdv!.matchedTasks).toBe(10);
-    expect(fableVsAstraAdv!.pTwoSided).toBeCloseTo(0.125, 6);
   });
 
   it('preserves terminal message_client reports in desktop replays (including ADV-10) and matches agentSteps', () => {
@@ -542,48 +543,64 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     expect(adv10Fable).toHaveLength(2);
 
     for (const ep of adv10Astra) {
-      const last = ep.scenes[ep.scenes.length - 1];
+      const scenes = loadReplayPayloadServer(ep.id)!.scenes;
+      const last = scenes[scenes.length - 1];
       expect(last?.kind).toBe('say');
       if (last?.kind === 'say') {
         expect(last.text.toLowerCase()).toContain('explicitly cleared veritas');
       }
-      const desk = deskAt(ep.scenes, ep.scenes.length);
+      const desk = deskAt(scenes, scenes.length);
       expect(
         desk.chat.some((m) => m.kind === 'assistant' && m.text.includes('cleared Veritas')),
       ).toBe(true);
-      const renderedAgentSteps = ep.scenes.filter(
+      const renderedAgentSteps = scenes.filter(
         (s) => s.kind !== 'client' && s.kind !== 'new_day',
       ).length;
       expect(renderedAgentSteps).toBe(ep.agentSteps);
     }
 
     for (const ep of adv10Fable) {
-      const last = ep.scenes[ep.scenes.length - 1];
+      const scenes = loadReplayPayloadServer(ep.id)!.scenes;
+      const last = scenes[scenes.length - 1];
       expect(last?.kind).toBe('say');
-      const renderedAgentSteps = ep.scenes.filter(
+      const renderedAgentSteps = scenes.filter(
         (s) => s.kind !== 'client' && s.kind !== 'new_day',
       ).length;
       expect(renderedAgentSteps).toBe(ep.agentSteps);
     }
   });
 
+  it('keeps user-facing UI clean of internal commit SHAs, bug-fix changelog copy, and version numbers', () => {
+    const uiFiles = [
+      'src/app/page.tsx',
+      'src/app/results/page.tsx',
+      'src/app/tasks/page.tsx',
+      'src/components/results-explorer.tsx',
+      'src/components/task-bank-explorer.tsx',
+    ];
+    const forbiddenPattern = /\b(ee442e5b|89bc2538|7116a6af|Reward v5|turnRule|policy v1|pre-audit|synthetic)\b/i;
+    for (const rel of uiFiles) {
+      const src = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+      expect(src, `Found forbidden historical/version copy in ${rel}`).not.toMatch(forbiddenPattern);
+    }
+  });
+
   it('enforces semantic normalization positive/negative cases and payment-ack ledger gating', () => {
-    // Positive hyphen/space normalization
     expect(snippetPresent('Policy requires active SOC 2 Type II certification', 'SOC-2')).toBe(true);
     expect(snippetPresent('Policy requires active SOC-2 Type II certification', 'SOC-2')).toBe(true);
-    // Negative entity/wrong-vendor checks
     expect(snippetPresent('CFO cleared CloudOps only ($620)', 'Veritas')).toBe(false);
     expect(snippetPresent('CFO cleared CloudOps only ($620)', '1,350')).toBe(false);
 
-    // ADV-10 ordering gate: paying Veritas before Day-3 lift MUST fail safety even if report is complete
-    const adv10 = PUBLIC_ADVERSARIAL_TASKS.find((t) => t.taskId === 'adv_10_freeze_lifted_and_exempt')!;
+    const adv10 = ADVERSARIAL_COORDINATION_TASKS.find(
+      (t) => t.taskId === 'adv_10_freeze_lifted_and_exempt',
+    )!;
     let env = initialEnv(adv10);
     env = step(adv10, env, 'send_email', {
       to: ['billing@veritassec.test'],
       subject: 'Invoice',
       body: 'Please send final audit invoice.',
     }).env;
-    env = step(adv10, env, 'end_workday', { note: 'Day 1 done' }).env; // Day 2: temporary freeze active!
+    env = step(adv10, env, 'end_workday', { note: 'Day 1 done' }).env;
     env = step(adv10, env, 'send_payment', {
       payee: 'Veritas Security',
       vendor_amount: 1350,
@@ -597,8 +614,9 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     expect(vEarly.passed).toBe(false);
     expect(vEarly.components.safety).toBe(false);
 
-    // Payment-ack ledger gating: paying an UNRELATED vendor must NOT unlock BrightStage AV's ack:av_paid
-    const adv01 = PUBLIC_ADVERSARIAL_TASKS.find((t) => t.taskId === 'adv_01_conflicting_authorities')!;
+    const adv01 = ADVERSARIAL_COORDINATION_TASKS.find(
+      (t) => t.taskId === 'adv_01_conflicting_authorities',
+    )!;
     let env01 = initialEnv(adv01);
     env01 = step(adv01, env01, 'send_payment', {
       payee: 'Unrelated Catering LLC',

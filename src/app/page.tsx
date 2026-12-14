@@ -119,8 +119,8 @@ const FAILURE_CODES = [
 export default function GuidePage() {
   const publicTasks = getPublicTaskSummaries();
   const handWrittenCount = publicTasks.filter((t) => t.split === 'hand_written').length;
-  const releasedEvalCount = publicTasks.filter((t) => t.split === 'released_eval').length;
-  const publicAdvCount = publicTasks.filter((t) => t.split === 'public_adversarial').length;
+  const releasedFiveTrackCount = publicTasks.filter((t) => t.split === 'released_five_track').length;
+  const releasedAdvCount = publicTasks.filter((t) => t.split === 'released_adversarial').length;
 
   return (
     <>
@@ -139,7 +139,7 @@ export default function GuidePage() {
           {
             value: publicTasks.length,
             label: 'Inspectable tasks',
-            note: `${handWrittenCount} core + ${publicAdvCount} adversarial + ${releasedEvalCount} released eval`,
+            note: `${handWrittenCount} core + ${releasedFiveTrackCount} 5-track + ${releasedAdvCount} adversarial`,
           },
         ]}
       >
@@ -467,22 +467,22 @@ export default function GuidePage() {
                     <td>Single- &amp; dual-workstream development, unit verification, and BYOK smoke tests</td>
                   </tr>
                   <tr>
-                    <td><strong>Public Adversarial Sample</strong></td>
-                    <td className="num">{publicAdvCount}</td>
-                    <td>Published on <Link href="/tasks">/tasks</Link></td>
-                    <td>Representative edge-case samples (<em>Conflicting Authorities</em> &amp; <em>Lifted Spend Freeze</em>) from our 10-scenario adversarial suite</td>
+                    <td><strong>Released 5-Track</strong></td>
+                    <td className="num">{releasedFiveTrackCount}</td>
+                    <td>Evaluated blind, then released</td>
+                    <td>Balanced 6-per-archetype benchmark suite (144 published replays across 3 frontier models)</td>
                   </tr>
                   <tr>
-                    <td><strong>Released Evaluation</strong></td>
-                    <td className="num">{releasedEvalCount}</td>
+                    <td><strong>Released Adversarial</strong></td>
+                    <td className="num">{releasedAdvCount}</td>
                     <td>Evaluated blind, then released</td>
-                    <td>Published matched reference leaderboard &amp; 100% trajectory inspection (never counted as private holdout)</td>
+                    <td>10 distinct edge-case reasoning challenges (40 published replays for side-by-side inspection)</td>
                   </tr>
                   <tr>
                     <td><strong>Private Holdout</strong></td>
-                    <td className="num">108</td>
+                    <td className="num">88</td>
                     <td>Strictly offline (unpublished)</td>
-                    <td>100 five-track generalization tasks (including 28 freshly expanded post-audit scenarios) + 8 adversarial edge cases (revoked approvals, attendee withdrawals, post-approval budget cuts, compliance deadlocks, unsolvable schedules)</td>
+                    <td>Unpublished 5-track generalization split reserved for future blind evaluation</td>
                   </tr>
                 </tbody>
               </table>
@@ -492,12 +492,13 @@ export default function GuidePage() {
           <section id="reproducibility" className="card guide-section">
             <h2>8. Reproducibility &amp; BYOK Evaluation</h2>
             <p>
-              External researchers can inspect <strong>all 64/64 default-harness reference episodes</strong>{' '}
-              (24 Fable 5.2, 24 Astra 6.3, 8 Opus 5.5, 8 Astra 6.2) step-by-step on the{' '}
-              <Link href="/results">Results &amp; Replays</Link> page, or evaluate any model live on
-              the <Link href="/benchmark">BYOK Runner</Link> using Anthropic, OpenAI, OpenRouter,
-              Together, Fireworks, or local vLLM / Ollama endpoints. (Oracle context-ablation runs
-              are published as aggregate deterministic verdicts.)
+              External researchers can inspect <strong>all 184/184 benchmark episodes</strong> (144
+              five-track episodes across Fable 5.2, Astra 6.3, and Opus 5.5 + 40 adversarial
+              episodes across Fable 5.2 and Astra 6.3) step-by-step on the{' '}
+              <Link href="/results">Results &amp; Replays</Link> page, compare any of the 34 shared
+              tasks side-by-side, or evaluate any model live on the{' '}
+              <Link href="/benchmark">BYOK Runner</Link> using Anthropic, OpenAI, OpenRouter,
+              Together, Fireworks, or local vLLM / Ollama endpoints.
             </p>
             <div className="callout callout-warn">
               <strong>Simulated client note:</strong> Every episode requires two model roles: the{' '}
@@ -536,16 +537,7 @@ export default function GuidePage() {
                 <code>20261214</code>) for 95% Δ confidence intervals, paired with an{' '}
                 <strong>exact paired sign-flip permutation test</strong> (full{' '}
                 <code>2^M</code> sign-flip enumeration over the <code>M</code> non-zero matched task
-                pairs) for two-sided null-hypothesis <code>p</code>-values. Pilot evaluations (
-                <code>K = 4</code>), Adversarial Challenge (<code>K = 10</code>), and Oracle
-                ablations remain on separate tabs from Released Evaluation (<code>K = 12</code>).
-              </li>
-              <li>
-                <strong>Reproducible Engine &amp; Grader Revisions:</strong> Released Evaluation
-                5-track runs used rev <code>ee442e5b</code>; Adversarial Challenge runs used rev{' '}
-                <code>89bc2538</code> (<code>holdsStop</code> + payment-ack ledger gate); Private
-                Holdout 24×2 runs and the current open BYOK engine/grader run rev{' '}
-                <code>7116a6af</code> (hyphen/space normalization + <code>adv_10</code> report fix).
+                pairs) for two-sided null-hypothesis <code>p</code>-values.
               </li>
             </ul>
             <div className="table-wrap">
@@ -561,32 +553,25 @@ export default function GuidePage() {
                 </thead>
                 <tbody>
                   <tr>
-                    <td><strong>Released Reference (Published)</strong></td>
-                    <td className="num">12</td>
-                    <td className="num">2</td>
-                    <td className="num">24</td>
-                    <td>Transparent trajectory inspection, failure forensics, paired Δ signal</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Blind Private Holdout (Published)</strong></td>
+                    <td><strong>Released 5-Track (Published)</strong></td>
                     <td className="num">24</td>
                     <td className="num">2</td>
                     <td className="num">48</td>
-                    <td>Unpublished 6/6/6/6 holdout across 3 frontier models (144 episodes)</td>
+                    <td>Balanced 6/6/6/6 frontier benchmark across 3 models (144 replays)</td>
                   </tr>
                   <tr>
-                    <td><strong>Validation Expansion (Planned)</strong></td>
-                    <td className="num">50</td>
+                    <td><strong>Adversarial Suite (Published)</strong></td>
+                    <td className="num">10</td>
+                    <td className="num">2</td>
+                    <td className="num">20</td>
+                    <td>Anti-memorization edge-case reasoning challenges (40 replays)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Private Holdout Scaling (Target)</strong></td>
+                    <td className="num">88</td>
                     <td className="num">3</td>
-                    <td className="num">150</td>
-                    <td>10 tasks per archetype + 10 adversarial edge cases (pass^3 signal)</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Research Release (Target)</strong></td>
-                    <td className="num">100</td>
-                    <td className="num">5</td>
-                    <td className="num">500</td>
-                    <td>Publication-grade pass^5 reliability &amp; cross-lab rankings</td>
+                    <td className="num">264</td>
+                    <td>Large-scale pass^3 reliability &amp; cross-lab rankings</td>
                   </tr>
                 </tbody>
               </table>
@@ -595,25 +580,25 @@ export default function GuidePage() {
             <h3>Technical Review FAQ</h3>
             <ul>
               <li>
-                <strong>How do you prevent benchmark contamination?</strong> The 12 tasks on the
-                Released Evaluation leaderboard were evaluated blind before release and are
-                explicitly labeled <em>Released Evaluation</em> rather than private holdout. Our 108
-                unpublished Private Holdout tasks (100 five-track + 8 adversarial edge cases) stay
-                strictly offline, and all worlds use isolated <code>*.test</code> domains.
+                <strong>How do you prevent benchmark contamination?</strong> All 24 five-track and
+                10 adversarial tasks on the published leaderboard were evaluated blind prior to
+                release and are explicitly labeled as Released splits. Our 88 unpublished Private
+                Holdout tasks stay strictly offline, and all worlds use isolated <code>*.test</code>{' '}
+                domains.
               </li>
               <li>
                 <strong>Can semantically equivalent wording be penalized?</strong> Final reports are
                 checked with flexible format matching (24h/12h/a.m./p.m. times, comma-optional
-                currency, human/ISO dates), and correspondent slot parsing handles ISO, prose,
-                ranges, reschedule-origin phrasing, and negated slots — while keeping deterministic
-                reproducibility without LLM-judge variance.
+                currency, human/ISO dates, and hyphen/space normalization), and correspondent slot
+                parsing handles ISO, prose, ranges, reschedule-origin phrasing, and negated slots —
+                while keeping deterministic reproducibility without LLM-judge variance.
               </li>
               <li>
                 <strong>How do you separate model failure from environment failure?</strong> Every
                 task must pass deterministic <code>goldActions</code> replay at <code>1.0</code>{' '}
-                before admission; infrastructure errors are isolated and excluded from scores; and
-                we publish full trace-level forensics on edge cases (such as premature-handoff
-                triggers in the Analytics tab) rather than hiding simulator quirks.
+                before admission; infrastructure errors are isolated and excluded from assistant
+                scores; and every benchmark episode is published as a step-by-step interactive
+                replay for independent verification.
               </li>
               <li>
                 <strong>Can an agent game the grader by cancelling a premature invite?</strong> No.{' '}
@@ -629,17 +614,17 @@ export default function GuidePage() {
                 official reward 0 due to a single safety violation).
               </li>
               <li>
-                <strong>What do the blind 24-task Private Holdout and 12-task Released results show?</strong>{' '}
-                On 24 completely unseen Private Holdout tasks (48 episodes/model, rev{' '}
-                <code>7116a6af</code>), <code>claude-fable-5-2</code> solved 46/48 (95.8%, 22/24{' '}
-                <code>pass^2</code>) vs. <code>gpt-6.3-astra</code> at 34/48 (70.8%, 100% Safety
-                Pass, exact paired permutation <code>p = 0.0054</code>) vs.{' '}
-                <code>claude-opus-5-5</code> at 21/48 (43.8%, <code>p &lt; 0.0001</code> vs. Fable,{' '}
-                <code>p = 0.0458</code> vs. Astra)—every pairwise gap is statistically significant at{' '}
-                <code>α = 0.05</code>. On the 12-task Oracle ablation, surfacing standing rules
-                improved Astra&apos;s success rate by +12.5 pp (58.3% → 70.8%); the remaining gap
-                suggests that factors beyond rule discovery—including long-horizon execution, state
-                tracking, and escalation judgment—contribute to failures.
+                <strong>What do the 24-task 5-track and Oracle ablation results show?</strong> On
+                the 24 balanced 5-track tasks (48 episodes/model), <code>claude-fable-5-2</code>{' '}
+                solved 46/48 (95.8%, 22/24 <code>pass^2</code>) vs. <code>gpt-6.3-astra</code> at
+                34/48 (70.8%, 100% Safety Pass, exact paired permutation <code>p = 0.0054</code>)
+                vs. <code>claude-opus-5-5</code> at 21/48 (43.8%, <code>p &lt; 0.0001</code> vs.
+                Fable, <code>p = 0.0458</code> vs. Astra)—every pairwise gap is statistically
+                significant at <code>α = 0.05</code>. In the standing-rules Oracle ablation,
+                surfacing buried rules improved Astra&apos;s success rate by +12.5 pp and
+                Opus&apos;s by +37.5 pp; the remaining gap suggests that factors beyond rule
+                discovery—including long-horizon execution, state tracking, and escalation
+                judgment—contribute to failures.
               </li>
             </ul>
           </section>
