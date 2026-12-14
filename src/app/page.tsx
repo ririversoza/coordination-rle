@@ -156,7 +156,15 @@ export default function GuidePage() {
         >
           GitHub ↗
         </a>{' '}
-        with a one-command <code>npm run rescore</code> verifier.
+        (with{' '}
+        <a
+          href="https://github.com/ririversoza/coordination-rle/blob/main/CHANGELOG.md"
+          target="_blank"
+          rel="noreferrer"
+        >
+          CHANGELOG.md
+        </a>{' '}
+        and a one-command <code>npm run rescore</code> verifier).
       </PageHeader>
 
       <div className="guide-layout">

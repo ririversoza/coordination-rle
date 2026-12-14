@@ -1,6 +1,6 @@
 # Coordination RLE — Multi-Party Executive Coordination Benchmark
 
-**Magic Labs Research** · Live portal: [coordination-rle.vercel.app](https://coordination-rle.vercel.app)
+**Magic Labs Research** · Live portal: [coordination-rle.vercel.app](https://coordination-rle.vercel.app) · Full revision history: [CHANGELOG.md](./CHANGELOG.md)
 
 An open, deterministically graded benchmark and reinforcement learning environment evaluating whether AI agents can coordinate an executive's week across email, calendars, vendor payments, approvals, and back-office trackers over multiple simulated working days.
 
