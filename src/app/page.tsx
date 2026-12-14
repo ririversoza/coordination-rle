@@ -147,7 +147,7 @@ export default function GuidePage() {
         ]}
       >
         Published by <strong>Magic Labs Research</strong> (reference evaluations run December 14,
-        2026). Full engine, deterministic grader, released task specs, and all 184 replays are open
+        2026). Full engine, deterministic grader, released task specs, and all 256 replays are open
         source on{' '}
         <a
           href="https://github.com/ririversoza/coordination-rle"
@@ -546,9 +546,10 @@ export default function GuidePage() {
             <h2>8. Open Source, Verification CLI &amp; BYOK Evaluation</h2>
             <p>
               External researchers can audit the exact TypeScript world engine, deterministic
-              grader, all released tasks, and <strong>all 184/184 benchmark episodes</strong> (144
-              five-track episodes across Fable 5.2, Astra 6.3, and Opus 5.5 + 40 adversarial
-              episodes across Fable 5.2 and Astra 6.3) directly on{' '}
+              grader, all released tasks, and <strong>all 256/256 benchmark episodes</strong> (144
+              five-track episodes across Fable 5.2, Astra 6.3, and Opus 5.5 + 72 OpenAI-client
+              crossover episodes + 40 adversarial episodes across Fable 5.2 and Astra 6.3) directly
+              on{' '}
               <a
                 href="https://github.com/ririversoza/coordination-rle"
                 target="_blank"
@@ -560,7 +561,7 @@ export default function GuidePage() {
               any model live on <Link href="/benchmark">Run Your Model (BYOK)</Link>.
             </p>
             <pre style={{ margin: '10px 0 14px' }}>
-              <code>{`# Independently replay & verify all 184 published verdicts + 34 gold-action tasks locally
+              <code>{`# Independently replay & verify all 256 published verdicts + 34 gold-action tasks locally
 git clone https://github.com/ririversoza/coordination-rle.git
 cd coordination-rle && npm install && npm run rescore`}</code>
             </pre>
@@ -571,14 +572,16 @@ cd coordination-rle && npm install && npm run rescore`}</code>
               </p>
             )}
             <div className="callout callout-warn">
-              <strong>Simulated client disclosure:</strong> Every episode pairs the{' '}
-              <strong>Evaluated Assistant</strong> with a bounded{' '}
-              <strong>Simulated Client</strong>. The December 14, 2026 reference traces held the
-              simulated client fixed at <code>claude-sonnet-5-5</code> across all evaluated models.
-              The open harness now initializes episodes with a{' '}
-              <strong>deterministic scripted opening brief</strong> (identical Turn-1 text across
-              all models and trials) and explicitly forbids the simulated client from endorsing
-              human hand-offs on solvable tasks. Published cost-per-episode figures reflect{' '}
+              <strong>Simulated client disclosure &amp; vendor-independence crossover:</strong> Every
+              episode pairs the <strong>Evaluated Assistant</strong> with a bounded{' '}
+              <strong>Simulated Client</strong>. The full 24-task baseline held the simulated client
+              fixed at <code>claude-sonnet-5-5</code>. To rule out Anthropic-client favoritism, we
+              also ran a controlled 12-task crossover (72 episodes) with an{' '}
+              <strong>OpenAI <code>gpt-4.1</code> (<code>temperature = 0</code>)</strong> simulated
+              client, pinned <code>effort = medium</code> across all 3 models, byte-identical
+              deterministic scripted opening briefs, and an anti-handoff client rule — where{' '}
+              <code>claude-fable-5-2</code> maintained a 2× lead (20/24 = 83.3% vs. 10/24 = 41.7%
+              for both Astra and Opus). Published cost-per-episode figures reflect{' '}
               <strong>evaluated assistant tokens only</strong> (excluding simulated-client tokens).
             </div>
           </section>
@@ -699,10 +702,14 @@ cd coordination-rle && npm install && npm run rescore`}</code>
                 Safety; vs. Fable <code>p_adj &lt; 0.0001</code>, vs. Astra{' '}
                 <code>p_adj = 0.0458</code>). On the 10-task Adversarial Suite (20 episodes/model),
                 Fable solved 20/20 (100.0%) vs. Astra 17/20 (85.0%, exact{' '}
-                <code>p = 0.5000</code>, descriptive). Because the 24 five-track tasks share 4
-                core templates and a fixed <code>claude-sonnet-5-5</code> simulated client,
-                broader cross-domain model rankings should be treated as descriptive pending
-                additional workflow templates and a non-Anthropic client-model crossover check.
+                <code>p = 0.5000</code>, descriptive). In the 12-task OpenAI-client crossover (
+                <code>gpt-4.1</code> at <code>temp=0</code>, pinned <code>effort=medium</code>,
+                byte-identical scripted openings), Fable solved 20/24 (83.3%) vs. Astra 10/24
+                (41.7%, Δ = +41.7 pp, exact <code>p = 0.0879</code>) and Opus 10/24 (41.7%, exact{' '}
+                <code>p = 0.0313</code>, Holm <code>p_adj = 0.0938</code>), confirming Fable&apos;s
+                lead survives swapping the simulated client off Anthropic. Because the 24 five-track
+                tasks share 4 core templates, broader cross-domain rankings remain descriptive
+                pending additional distinct workflow templates.
               </li>
             </ul>
           </section>

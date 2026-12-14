@@ -19,7 +19,7 @@ export type FiveTrackArchetypeId =
   | 'selective_triage'
   | 'triage_plus_pool';
 
-export type EvaluationScopeCategory = 'five_track' | 'adversarial' | 'oracle';
+export type EvaluationScopeCategory = 'five_track' | 'crossover' | 'adversarial' | 'oracle';
 
 export interface PublicTaskSummary {
   id: string;
@@ -214,6 +214,8 @@ export interface ReferenceBenchmarkData {
   releasedAdversarialCount: number;
   /** Strictly unpublished private holdout 5-track tasks (88). */
   privateHoldoutCount: number;
+  /** Matched tasks evaluated in the non-Anthropic simulated-client crossover (12 = 3 per archetype). */
+  crossoverTaskCount?: number;
   /** SHA-256 cryptographic commitment over the released split manifest (for blind-eval provenance). */
   releasedManifestSha256?: string;
   /** Total published interactive replays (144 5-track + 40 adversarial = 184). */

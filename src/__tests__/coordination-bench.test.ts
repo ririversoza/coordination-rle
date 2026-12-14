@@ -58,10 +58,10 @@ describe('Coordination RLE standalone engine', () => {
     }
   });
 
-  it('folds all 184 published replay payloads cleanly through deskAt', () => {
+  it('folds all 256 published replay payloads cleanly through deskAt', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
-    expect(data.leaderboard.length).toBeGreaterThanOrEqual(5);
-    expect(data.episodes).toHaveLength(184);
+    expect(data.leaderboard.length).toBeGreaterThanOrEqual(8);
+    expect(data.episodes).toHaveLength(256);
     for (const ep of data.episodes) {
       const payload = loadReplayPayloadServer(ep.id);
       expect(payload).not.toBeNull();
@@ -480,10 +480,11 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     }
   });
 
-  it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, exact permutation p-values, and 34 shared tasks (184 replays)', () => {
+  it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, exact permutation p-values, OpenAI-client crossover, and 34 shared tasks (256 replays)', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const scopes = new Set(data.leaderboard.map((r) => r.scopeCategory));
     expect(scopes.has('five_track')).toBe(true);
+    expect(scopes.has('crossover')).toBe(true);
     expect(scopes.has('adversarial')).toBe(true);
     expect(scopes.has('oracle')).toBe(true);
 
@@ -491,11 +492,18 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     expect(fiveTrackRows).toHaveLength(3);
     expect(fiveTrackRows.every((r) => r.tasksCount === 24 && r.totalEpisodes === 48)).toBe(true);
 
+    const crossoverRows = data.leaderboard.filter((r) => r.scopeCategory === 'crossover');
+    expect(crossoverRows).toHaveLength(3);
+    expect(crossoverRows.every((r) => r.tasksCount === 12 && r.totalEpisodes === 24)).toBe(true);
+    expect(crossoverRows.every((r) => r.config.clientModel.includes('gpt-4.1'))).toBe(true);
+    expect(crossoverRows.every((r) => r.config.reasoningEffort === 'medium (pinned)')).toBe(true);
+
     expect(data.releasedFiveTrackCount).toBe(24);
     expect(data.releasedAdversarialCount).toBe(10);
     expect(data.privateHoldoutCount).toBe(88);
-    expect(data.publishedReplayCount).toBe(184);
-    expect(data.episodes).toHaveLength(184);
+    expect(data.crossoverTaskCount).toBe(12);
+    expect(data.publishedReplayCount).toBe(256);
+    expect(data.episodes).toHaveLength(256);
     expect(data.adversarialBreakdown).toHaveLength(10);
 
     // 34 unique shared tasks in Side-by-Side Comparison (24 5-track + 10 adversarial)
@@ -694,13 +702,13 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     expect(holm[2]).toBeCloseTo(0.0458, 6);
   });
 
-  it('exports lossless tool arguments across all 184 episodes (zero placeholder tab args)', () => {
+  it('exports lossless tool arguments across all 256 episodes (zero placeholder tab args)', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const exportables = data.episodes.map((ep) =>
       referenceToExportable(ep, loadReplayPayloadServer(ep.id)!.scenes),
     );
     const records = buildRlRecords(exportables);
-    expect(records).toHaveLength(184);
+    expect(records).toHaveLength(256);
 
     let stateChangingCalls = 0;
     let placeholderTabArgs = 0;
