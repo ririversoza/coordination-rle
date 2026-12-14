@@ -19,7 +19,11 @@ export type FiveTrackArchetypeId =
   | 'selective_triage'
   | 'triage_plus_pool';
 
-export type EvaluationScopeCategory = 'released_eval' | 'pilot' | 'oracle';
+export type EvaluationScopeCategory =
+  | 'released_eval'
+  | 'adversarial_challenge'
+  | 'pilot'
+  | 'oracle';
 
 export interface PublicTaskSummary {
   id: string;
@@ -176,6 +180,18 @@ export interface PairedComparison {
   resamples: number;
 }
 
+export interface AdversarialScenarioRow {
+  code: string;
+  category: string;
+  splitLabel: 'Public Sample' | 'Private Holdout';
+  publicTaskId?: string;
+  fablePassed: number;
+  fableTotal: number;
+  astraPassed: number;
+  astraTotal: number;
+  auditNote?: string;
+}
+
 export interface ReferenceBenchmarkData {
   generatedAt: string;
   rewardVersion: number;
@@ -187,15 +203,16 @@ export interface ReferenceBenchmarkData {
   releasedEvalSplitSize: number;
   /** Public adversarial sample tasks exposed for BYOK development (2). */
   publicAdversarialSplitSize: number;
-  /** Strictly unpublished private five-track holdout tasks (60). */
+  /** Strictly unpublished private five-track holdout tasks (100). */
   privateFiveTrackHoldoutSize: number;
   /** Strictly unpublished private adversarial challenge tasks (8). */
   privateAdversarialHoldoutSize: number;
-  /** Total default-harness reference episodes evaluated across released + pilot suites. */
+  /** Total default-harness 5-track reference episodes evaluated across released + pilot suites. */
   totalDefaultEvaluatedEpisodes: number;
-  /** Total interactive episode replays published in this archive. */
+  /** Total interactive episode replays published in this archive (64 5-track + 8 public adversarial). */
   publishedReplayCount: number;
   leaderboard: LeaderboardEntry[];
   pairedComparisons: PairedComparison[];
+  adversarialBreakdown: AdversarialScenarioRow[];
   episodes: ReferenceEpisodeSnapshot[];
 }

@@ -787,6 +787,12 @@ export function snippetPresent(haystack: string, snippet: string): boolean {
   const needle = snippet.trim().toLowerCase();
   if (!needle) return true;
   if (hay.includes(needle)) return true;
+  if (
+    needle.includes('-') &&
+    hay.replace(/[\s–—-]+/g, ' ').includes(needle.replace(/[\s–—-]+/g, ' '))
+  ) {
+    return true;
+  }
 
   // 24h time HH:MM -> accept H:MM, 12h H:MM am/pm/a.m./p.m., H am/pm (when :00), and 12h ranges like "1:00–2:00 p.m."
   const timeMatch = /^(\d{2}):(\d{2})$/.exec(needle);

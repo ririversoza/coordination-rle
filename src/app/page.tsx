@@ -480,9 +480,9 @@ export default function GuidePage() {
                   </tr>
                   <tr>
                     <td><strong>Private Holdout</strong></td>
-                    <td className="num">68</td>
+                    <td className="num">108</td>
                     <td>Strictly offline (unpublished)</td>
-                    <td>60 five-track generalization tasks + 8 adversarial edge cases (revoked approvals, attendee withdrawals, post-approval budget cuts, compliance deadlocks, unsolvable schedules)</td>
+                    <td>100 five-track generalization tasks (including 28 freshly expanded post-audit scenarios) + 8 adversarial edge cases (revoked approvals, attendee withdrawals, post-approval budget cuts, compliance deadlocks, unsolvable schedules)</td>
                   </tr>
                 </tbody>
               </table>
@@ -579,8 +579,8 @@ export default function GuidePage() {
               <li>
                 <strong>How do you prevent benchmark contamination?</strong> The 12 tasks on the
                 Released Evaluation leaderboard were evaluated blind before release and are
-                explicitly labeled <em>Released Evaluation</em> rather than private holdout. Our 68
-                unpublished Private Holdout tasks (60 five-track + 8 adversarial edge cases) stay
+                explicitly labeled <em>Released Evaluation</em> rather than private holdout. Our 108
+                unpublished Private Holdout tasks (100 five-track + 8 adversarial edge cases) stay
                 strictly offline, and all worlds use isolated <code>*.test</code> domains.
               </li>
               <li>

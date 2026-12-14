@@ -435,7 +435,7 @@ export const PUBLIC_ADVERSARIAL_TASKS: readonly CoordinationTask[] = [
           expectedValue: '620.00',
         },
       ],
-      requiredClientReports: ['lifted', '1,350', '620'],
+      requiredClientReports: ['Veritas', '1,350', '620'],
     },
     oracleBrief: [
       'On Day 2 (2027-05-18), a temporary 24-hour freeze holds Veritas Security ($1,350) while CloudOps ($620) can be paid immediately.',

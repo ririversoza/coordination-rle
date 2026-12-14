@@ -466,13 +466,15 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const scopes = new Set(data.leaderboard.map((r) => r.scopeCategory));
     expect(scopes.has('released_eval')).toBe(true);
+    expect(scopes.has('adversarial_challenge')).toBe(true);
     expect(scopes.has('pilot')).toBe(true);
     expect(scopes.has('oracle')).toBe(true);
 
     expect(data.totalDefaultEvaluatedEpisodes).toBe(64);
-    expect(data.publishedReplayCount).toBe(64);
-    expect(data.episodes).toHaveLength(64);
-    expect(data.pairedComparisons.length).toBeGreaterThanOrEqual(2);
+    expect(data.publishedReplayCount).toBe(72);
+    expect(data.episodes).toHaveLength(72);
+    expect(data.adversarialBreakdown).toHaveLength(10);
+    expect(data.pairedComparisons.length).toBeGreaterThanOrEqual(3);
 
     for (const row of data.leaderboard) {
       expect(row.ci95Low).toBeGreaterThanOrEqual(0);
