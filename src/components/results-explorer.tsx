@@ -861,7 +861,8 @@ export function ResultsExplorer({
               judgment—contribute to failures.{' '}
               <em>
                 Note: aggregate summary from earlier pilot ablation runs; individual Oracle episode
-                replays are not included in the 256-episode published archive below.
+                replays are not included in the {data.publishedReplayCount}-episode published
+                archive below.
               </em>
             </div>
             <LeaderboardTable rows={oracleRows} onInspectConfig={setConfigModalRow} />
