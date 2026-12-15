@@ -19,7 +19,12 @@ export type FiveTrackArchetypeId =
   | 'selective_triage'
   | 'triage_plus_pool';
 
-export type EvaluationScopeCategory = 'five_track' | 'crossover' | 'adversarial' | 'oracle';
+export type EvaluationScopeCategory =
+  | 'five_track'
+  | 'client_only'
+  | 'crossover'
+  | 'adversarial'
+  | 'oracle';
 
 export interface PublicTaskSummary {
   id: string;

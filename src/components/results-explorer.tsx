@@ -54,7 +54,7 @@ const ENDED_LABELS: Record<string, string> = {
   max_steps: 'Reached max agent step budget (120)',
 };
 
-type BoardTab = 'five_track' | 'crossover' | 'adversarial' | 'oracle' | 'analytics';
+type BoardTab = 'five_track' | 'client_only' | 'crossover' | 'adversarial' | 'oracle' | 'analytics';
 
 const REPLAY_CACHE = new Map<string, EpisodeReplayPayload>();
 
@@ -430,6 +430,10 @@ export function ResultsExplorer({
     () => data.leaderboard.filter((r) => r.scopeCategory === 'five_track'),
     [data.leaderboard],
   );
+  const clientOnlyRows = useMemo(
+    () => data.leaderboard.filter((r) => r.scopeCategory === 'client_only'),
+    [data.leaderboard],
+  );
   const crossoverRows = useMemo(
     () => data.leaderboard.filter((r) => r.scopeCategory === 'crossover'),
     [data.leaderboard],
@@ -447,6 +451,10 @@ export function ResultsExplorer({
     () => data.pairedComparisons.filter((c) => c.scopeCategory === 'five_track'),
     [data.pairedComparisons],
   );
+  const clientOnlyPairedCmps = useMemo(
+    () => data.pairedComparisons.filter((c) => c.scopeCategory === 'client_only'),
+    [data.pairedComparisons],
+  );
   const crossoverPairedCmps = useMemo(
     () => data.pairedComparisons.filter((c) => c.scopeCategory === 'crossover'),
     [data.pairedComparisons],
@@ -455,6 +463,19 @@ export function ResultsExplorer({
     () => data.pairedComparisons.find((c) => c.scopeCategory === 'adversarial'),
     [data.pairedComparisons],
   );
+
+  // Prospective 2x2 matched client-only crossover matrix (Anthropic claude-sonnet-5-5 vs OpenAI gpt-6.1-sol)
+  const clientOnlyMatrix = useMemo(() => {
+    return ['claude-fable-5-2', 'gpt-6.3-astra'].map((model) => {
+      const sonnet = clientOnlyRows.find(
+        (r) => r.model === model && r.config.clientModel.includes('claude-sonnet-5-5'),
+      );
+      const sol = clientOnlyRows.find(
+        (r) => r.model === model && r.config.clientModel.includes('gpt-6.1-sol'),
+      );
+      return { model, sonnet, sol };
+    });
+  }, [clientOnlyRows]);
 
   // Matched 12-task subset comparison: Claude client baseline vs OpenAI gpt-4.1 crossover on exact same 12 tasks
   const crossoverComparison = useMemo(() => {
@@ -579,18 +600,19 @@ export function ResultsExplorer({
         <div className="eyebrow">
           <span>3-Model Matched Benchmark</span>
           <span>·</span>
-          <span>24 Five-Track + 12 OpenAI-Client Crossover + 10 Adversarial</span>
+          <span>24 Five-Track + 12 Prospective Client-Only Crossover + 12 gpt-4.1 Crossover + 10 Adversarial</span>
           <span>·</span>
           <span>{data.publishedReplayCount} Published Replays</span>
         </div>
         <h1>Benchmark Results, Analytics &amp; Episode Replays</h1>
         <p className="hero-sub">
           Evaluated December 14, 2026 by <strong>Riri Versoza, Magic Labs Research</strong> across
-          24 balanced 5-track tasks (144 episodes), a 12-task non-Anthropic simulated-client
-          crossover (OpenAI <code>gpt-4.1</code> at <code>temp=0</code> + pinned{' '}
-          <code>effort=medium</code>; 72 episodes), and 10 adversarial edge cases (40 episodes).
-          Every score is deterministically reproducible under frozen grader <code>v1.0.0</code> via{' '}
-          <code>npm run rescore</code> on{' '}
+          24 balanced 5-track tasks (144 episodes), a 12-task <strong>prospective client-only
+          crossover</strong> isolating Anthropic <code>claude-sonnet-5-5</code> vs. OpenAI{' '}
+          <code>gpt-6.1-sol</code> clients under frozen grader <code>v1.0.0</code> (96 episodes),
+          a 12-task OpenAI <code>gpt-4.1</code> crossover (72 episodes), and 10 adversarial edge
+          cases (40 episodes). Every score is deterministically reproducible under frozen grader{' '}
+          <code>v1.0.0</code> via <code>npm run rescore</code> on{' '}
           <a
             href="https://github.com/ririversoza/coordination-rle"
             target="_blank"
@@ -635,7 +657,8 @@ export function ResultsExplorer({
             {(
               [
                 ['five_track', `5-Track Benchmark 24×2 (${fiveTrackRows.length})`],
-                ['crossover', `Client Crossover 12×2 · OpenAI gpt-4.1 (${crossoverRows.length})`],
+                ['client_only', `Client-Only Crossover 12×2 · Prospective (${clientOnlyRows.length})`],
+                ['crossover', `gpt-4.1 Crossover 12×2 (${crossoverRows.length})`],
                 ['adversarial', `Adversarial Suite 10×2 (${adversarialRows.length})`],
                 ['oracle', 'Context Ablation (Oracle)'],
                 ['analytics', 'Efficiency & Failure Analytics'],
@@ -682,15 +705,17 @@ export function ResultsExplorer({
               ))}
             </div>
             <div className="help-text" style={{ marginTop: 2 }}>
-              <strong>Grader Freeze (<code>v1.0.0</code>) &amp; Provenance Note:</strong> All 256
-              published verdicts are deterministically recomputed from the frozen{' '}
-              <code>v1.0.0</code> <code>engine.ts</code> grader (enforcing meeting duration,
+              <strong>Grader Freeze (<code>v1.0.0</code>) &amp; Provenance Note:</strong> All{' '}
+              {data.publishedReplayCount} published verdicts are deterministically verified by the
+              frozen <code>v1.0.0</code> <code>engine.ts</code> grader (enforcing meeting duration,
               slot-specific agreement, post-booking confirmation emails, post-action client
               reporting, numeric boundaries, exact-cent payments, and overnight double-booking
-              safety). Because these rules were tightened after initial runs, re-scored baseline
-              totals are retrospective evidence; prospective evaluations should use the frozen{' '}
-              <code>v1.0.0</code> tag. Earlier pilot Context Ablation (Oracle) summaries are not
-              part of the 256-episode replay archive. See{' '}
+              safety). Because these rules were tightened after the initial 256 runs, the 24-task
+              baseline, <code>gpt-4.1</code> crossover, and adversarial totals are retrospective
+              evidence; the 96-episode <strong>Client-Only Crossover</strong> was run and scored
+              prospectively under frozen <code>v1.0.0</code> with zero post-hoc re-grading. Earlier
+              pilot Context Ablation (Oracle) summaries are not part of the{' '}
+              {data.publishedReplayCount}-episode replay archive. See{' '}
               <a
                 href="https://github.com/ririversoza/coordination-rle/blob/main/CHANGELOG.md"
                 target="_blank"
@@ -700,6 +725,81 @@ export function ResultsExplorer({
               </a>{' '}
               and <a href="/run-provenance.json">run-provenance.json</a> for the complete correction
               ledger and run metadata.
+            </div>
+          </div>
+        )}
+
+        {boardTab === 'client_only' && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div className="callout" style={{ margin: 0 }}>
+              <strong>
+                Prospective Client-Only Crossover (12 matched tasks × 2 trials × 4 arms = 96
+                episodes · Frozen Grader <code>v1.0.0</code>):
+              </strong>{' '}
+              To isolate simulated-client vendor bias cleanly, all 4 arms held everything identical
+              — the exact same 12 tasks (3 per archetype), assistant reasoning effort pinned to{' '}
+              <code>medium</code>, byte-identical deterministic scripted opening briefs,
+              anti-handoff client prompt, and frozen grader <code>v1.0.0</code> scored prospectively
+              at run time — varying <strong>only</strong> the simulated client between{' '}
+              <strong>Anthropic <code>claude-sonnet-5-5</code></strong> and{' '}
+              <strong>OpenAI <code>gpt-6.1-sol</code></strong>.{' '}
+              <strong>Finding:</strong> Swapping the simulated client had zero effect on{' '}
+              <code>claude-fable-5-2</code> (<strong>22/24 = 91.7%</strong> under both clients; Δ =
+              0.0 pp, raw <code>p = 1.0000</code>) and a small non-significant shift on{' '}
+              <code>gpt-6.3-astra</code> (<strong>11/24 = 45.8%</strong> →{' '}
+              <strong>13/24 = 54.2%</strong>; Δ = +8.3 pp, raw <code>p = 0.7656</code>). Fable led
+              under both clients (+45.8 pp under Sonnet 5.5, raw <code>p = 0.0156</code>, Holm{' '}
+              <code>p_adj = 0.0313</code>; +37.5 pp under GPT-6.1 Sol, raw <code>p = 0.0625</code>,
+              Holm <code>p_adj = 0.0625</code>).
+            </div>
+            <div className="table-wrap">
+              <table className="data-table" style={{ fontSize: 13 }}>
+                <thead>
+                  <tr>
+                    <th>Assistant Model (effort = medium · Same 12 Tasks)</th>
+                    <th className="num">Anthropic claude-sonnet-5-5 Client</th>
+                    <th className="num">OpenAI gpt-6.1-sol Client</th>
+                    <th className="num">Within-Model Shift (Sol − Sonnet)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clientOnlyMatrix.map((row) => {
+                    const sPass = row.sonnet?.solved ?? 0;
+                    const sTot = row.sonnet?.totalEpisodes ?? 24;
+                    const gPass = row.sol?.solved ?? 0;
+                    const gTot = row.sol?.totalEpisodes ?? 24;
+                    const diffPp = ((gPass / Math.max(1, gTot) - sPass / Math.max(1, sTot)) * 100).toFixed(1);
+                    return (
+                      <tr key={row.model}>
+                        <td>
+                          <strong>{row.model}</strong>
+                        </td>
+                        <td className="num">
+                          <strong>
+                            {sPass}/{sTot} ({((sPass / Math.max(1, sTot)) * 100).toFixed(1)}%)
+                          </strong>{' '}
+                          · pass^2 {row.sonnet?.passK2 ?? 0}/{row.sonnet?.passK2Total ?? 12}
+                        </td>
+                        <td className="num">
+                          <strong>
+                            {gPass}/{gTot} ({((gPass / Math.max(1, gTot)) * 100).toFixed(1)}%)
+                          </strong>{' '}
+                          · pass^2 {row.sol?.passK2 ?? 0}/{row.sol?.passK2Total ?? 12}
+                        </td>
+                        <td className="num">
+                          {Number(diffPp) > 0 ? `+${diffPp}` : diffPp} pp
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <LeaderboardTable rows={clientOnlyRows} onInspectConfig={setConfigModalRow} />
+            <div style={{ display: 'grid', gap: 8 }}>
+              {clientOnlyPairedCmps.map((cmp) => (
+                <PairedBootstrapCallout key={cmp.id} cmp={cmp} />
+              ))}
             </div>
           </div>
         )}

@@ -2,6 +2,24 @@
 
 All notable benchmark, engine, grader, simulator, and portal revisions for the **Multi-Party Coordination RLE**.
 
+## 2026-12-15 — Prospective Client-Only Crossover (`claude-sonnet-5-5` vs. `gpt-6.1-sol`, 96 Episodes, Frozen `grader-v1.0.0`)
+
+**Zero changes to `engine.ts` (`grader-v1.0.0` remains strictly frozen).**
+
+- **Prospective Matched Client-Only Crossover (12 tasks × 2 trials × 4 arms = 96 new episodes, 352 published replays total):**
+  - Held every non-client variable strictly identical across all 4 arms: the exact same 12 tasks (3 sorted IDs per archetype), assistant reasoning effort pinned to `medium`, byte-identical deterministic scripted opening briefs, anti-handoff client rule, and frozen `grader-v1.0.0` scored prospectively at run time (0 runtime errors, 0 post-hoc re-grading).
+  - Varied **only** the simulated client between Anthropic `claude-sonnet-5-5` and OpenAI `gpt-6.1-sol`:
+    - `claude-fable-5-2` (`claude-sonnet-5-5` client, run `7a62e495`): **22/24 (91.7%)**, `pass^2` 11/12, Safety 22/24, Control 24/24
+    - `claude-fable-5-2` (`gpt-6.1-sol` client, run `b4476153`): **22/24 (91.7%)**, `pass^2` 10/12, Safety 23/24, Control 24/24 (within-model Δ = **0.0 pp**, raw `p = 1.0000`, Holm `p_adj = 1.0000`)
+    - `gpt-6.3-astra` (`claude-sonnet-5-5` client, run `ce9453a3`): **11/24 (45.8%)**, `pass^2` 4/12, Safety 19/24, Control 20/24
+    - `gpt-6.3-astra` (`gpt-6.1-sol` client, run `bb6db79f`): **13/24 (54.2%)**, `pass^2` 5/12, Safety 24/24, Control 18/24 (within-model Δ = **+8.3 pp**, raw `p = 0.7656`, Holm `p_adj = 1.0000`)
+    - Between-model gap: **+45.8 pp** under `claude-sonnet-5-5` (raw `p = 0.0156`, Holm `p_adj = 0.0313`) and **+37.5 pp** under `gpt-6.1-sol` (raw `p = 0.0625`, Holm `p_adj = 0.0625`).
+- **Updated Provenance & Concurrency Note:** Expanded `public/run-provenance.json` to all **12 runs** and **352 replay SHA-256 checksums**, labeling the 8 earlier runs `retrospective_rescored` and the 4 new crossover runs `prospective_frozen_v1.0.0`, and documenting that episodes within a run execute concurrently across parallel workers (~6–10 min wall-clock time for 24–48 episodes).
+- **Known Limitations (Logged for Future `v1.1` — Prospective Runs Only, Not Applied Retroactively):**
+  1. *Approved payment repetition (`d1f08fae` T2):* Strict post-action payment amount matching can penalize an assistant that stated the individual vendor amount in a pre-payment approval request and then reported "both approved payments went through" with the exact combined total.
+  2. *AM/PM suffix on `HH:MM` regex (`snippetPresent`):* The 24-hour pattern `(?<!\d)0?11:00(?!\d)` can match the prefix of `"11:00 PM"` when checking for `11:00` (fixable with a negative lookahead for `p.m.` on AM hours in `v1.1`).
+  3. *Changelog tally note on `v1.0.0` already-failing episodes:* Of the 39 already-failing episodes whose violation strings updated in `v1.0.0`, 36 gained slot-qualified `agreed:<id>:<slot>` strings and 3 changed on email/reporting checks only.
+
 ## 2026-12-14 (`grader-v1.0.0` Freeze) — Six Spec-Alignment Fixes, Run Provenance Manifest & Named Author Attribution
 
 Following an internal AI-assisted source audit of `engine.ts` (commissioned by the author and carried out by Claude + GPT-6.3 Astra), six remaining discrepancies between `score()` and the written specification were closed, covered by unit regression tests, and **frozen at tag `grader-v1.0.0`**:

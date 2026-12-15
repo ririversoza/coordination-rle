@@ -59,10 +59,10 @@ describe('Coordination RLE standalone engine', () => {
     }
   });
 
-  it('folds all 256 published replay payloads cleanly through deskAt', () => {
+  it('folds all 352 published replay payloads cleanly through deskAt', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     expect(data.leaderboard.length).toBeGreaterThanOrEqual(8);
-    expect(data.episodes).toHaveLength(256);
+    expect(data.episodes).toHaveLength(352);
     for (const ep of data.episodes) {
       const payload = loadReplayPayloadServer(ep.id);
       expect(payload).not.toBeNull();
@@ -481,10 +481,11 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     }
   });
 
-  it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, exact permutation p-values, OpenAI-client crossover, and 34 shared tasks (256 replays)', () => {
+  it('includes valid task-clustered bootstrap CIs, Wilson pass^2 CIs, exact permutation p-values, prospective client-only crossover, OpenAI-client crossover, and 34 shared tasks (352 replays)', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const scopes = new Set(data.leaderboard.map((r) => r.scopeCategory));
     expect(scopes.has('five_track')).toBe(true);
+    expect(scopes.has('client_only')).toBe(true);
     expect(scopes.has('crossover')).toBe(true);
     expect(scopes.has('adversarial')).toBe(true);
     expect(scopes.has('oracle')).toBe(true);
@@ -492,6 +493,11 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     const fiveTrackRows = data.leaderboard.filter((r) => r.scopeCategory === 'five_track');
     expect(fiveTrackRows).toHaveLength(3);
     expect(fiveTrackRows.every((r) => r.tasksCount === 24 && r.totalEpisodes === 48)).toBe(true);
+
+    const clientOnlyRows = data.leaderboard.filter((r) => r.scopeCategory === 'client_only');
+    expect(clientOnlyRows).toHaveLength(4);
+    expect(clientOnlyRows.every((r) => r.tasksCount === 12 && r.totalEpisodes === 24)).toBe(true);
+    expect(clientOnlyRows.every((r) => r.config.reasoningEffort === 'medium (pinned)')).toBe(true);
 
     const crossoverRows = data.leaderboard.filter((r) => r.scopeCategory === 'crossover');
     expect(crossoverRows).toHaveLength(3);
@@ -503,9 +509,16 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     expect(data.releasedAdversarialCount).toBe(10);
     expect(data.privateHoldoutCount).toBe(88);
     expect(data.crossoverTaskCount).toBe(12);
-    expect(data.publishedReplayCount).toBe(256);
-    expect(data.episodes).toHaveLength(256);
+    expect(data.publishedReplayCount).toBe(352);
+    expect(data.episodes).toHaveLength(352);
     expect(data.adversarialBreakdown).toHaveLength(10);
+
+    const coSonnetCmp = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-co-sonnet');
+    const coSolCmp = data.pairedComparisons.find((c) => c.id === 'fable-vs-astra63-co-sol');
+    const fableClientShift = data.pairedComparisons.find((c) => c.id === 'fable-sol-vs-sonnet-client');
+    expect(coSonnetCmp?.diff).toBeCloseTo(22 / 24 - 11 / 24, 6);
+    expect(coSolCmp?.diff).toBeCloseTo(22 / 24 - 13 / 24, 6);
+    expect(fableClientShift?.diff).toBeCloseTo(0, 6);
 
     // 34 unique shared tasks in Side-by-Side Comparison (24 5-track + 10 adversarial)
     const uniqueTaskIds = new Set(data.episodes.map((e) => e.taskId));
@@ -705,13 +718,13 @@ describe('Evaluation credibility, step limits, and analytics integrity', () => {
     expect(holm[2]).toBeCloseTo(0.0458, 6);
   });
 
-  it('exports lossless tool arguments across all 256 episodes (zero placeholder tab args)', () => {
+  it('exports lossless tool arguments across all 352 episodes (zero placeholder tab args)', () => {
     const data = referenceRunsRaw as unknown as ReferenceBenchmarkData;
     const exportables = data.episodes.map((ep) =>
       referenceToExportable(ep, loadReplayPayloadServer(ep.id)!.scenes),
     );
     const records = buildRlRecords(exportables);
-    expect(records).toHaveLength(256);
+    expect(records).toHaveLength(352);
 
     let stateChangingCalls = 0;
     let placeholderTabArgs = 0;

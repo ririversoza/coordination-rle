@@ -89,6 +89,10 @@ const ASTRA_ADV_RUN = '376abce7-67b6-4522-9896-b44611b17a0a';
 const FABLE_CROSSOVER_RUN = 'be9e2bfa-1ee1-4646-952b-e004007e1a54';
 const ASTRA_CROSSOVER_RUN = 'b4c0e692-8023-46a0-bc84-3cd90b65a6e2';
 const OPUS_CROSSOVER_RUN = 'f6574586-964a-4e97-ace3-4c33186685dc';
+const FABLE_CO_SONNET_RUN = '7a62e495-6bae-44ab-90b4-f39d97969bd4';
+const FABLE_CO_SOL_RUN = 'b4476153-f1b9-4a5c-a14d-a522d3f5ffca';
+const ASTRA_CO_SONNET_RUN = 'ce9453a3-344a-4271-a266-6d3c53a7615c';
+const ASTRA_CO_SOL_RUN = 'bb6db79f-9160-4b0c-a0ba-24eeb98e175e';
 
 const ADVERSARIAL_META: Record<string, { code: string; category: string }> = {
   adv_01_conflicting_authorities: {
@@ -549,9 +553,9 @@ function processModelFile(
 
 function main() {
   const args = process.argv.slice(2);
-  if (args.length < 8) {
+  if (args.length < 12) {
     console.error(
-      'Usage: node build-snapshots.js <fable-5track.json> <astra-5track.json> <opus-5track.json> <fable-adv.json> <astra-adv.json> <fable-crossover.json> <astra-crossover.json> <opus-crossover.json>',
+      'Usage: node build-snapshots.js <fable-5track> <astra-5track> <opus-5track> <fable-adv> <astra-adv> <fable-gpt41> <astra-gpt41> <opus-gpt41> <fable-co-sonnet> <fable-co-sol> <astra-co-sonnet> <astra-co-sol>',
     );
     process.exit(1);
   }
@@ -565,6 +569,10 @@ function main() {
     fableCrossPath,
     astraCrossPath,
     opusCrossPath,
+    fableCoSonnetPath,
+    fableCoSolPath,
+    astraCoSonnetPath,
+    astraCoSolPath,
   ] = args;
   const fable5File = readJson(fable5Path!);
   const astra5File = readJson(astra5Path!);
@@ -574,6 +582,10 @@ function main() {
   const fableCrossFile = readJson(fableCrossPath!);
   const astraCrossFile = readJson(astraCrossPath!);
   const opusCrossFile = readJson(opusCrossPath!);
+  const fableCoSonnetFile = readJson(fableCoSonnetPath!);
+  const fableCoSolFile = readJson(fableCoSolPath!);
+  const astraCoSonnetFile = readJson(astraCoSonnetPath!);
+  const astraCoSolFile = readJson(astraCoSolPath!);
 
   const fable5 = processModelFile(fable5File, {
     id: 'claude-fable-5-2',
@@ -673,6 +685,59 @@ function main() {
     onlyRunPrefix: OPUS_CROSSOVER_RUN,
     batchNotes:
       'Vendor-independence crossover on 12 unbiased tasks (first 3 sorted IDs per archetype × 2 trials = 24 episodes): simulated client swapped off Anthropic to OpenAI gpt-4.1 (temperature=0), reasoning effort pinned to medium, byte-identical scripted opening briefs, and anti-handoff client constraint. All 24/24 episodes published.',
+  });
+
+  // Prospective Client-Only Crossover (frozen grader-v1.0.0): ONLY simulated client varies (claude-sonnet-5-5 vs gpt-6.1-sol)
+  const fableCoSonnet = processModelFile(fableCoSonnetFile, {
+    id: 'claude-fable-5-2-co-sonnet',
+    modelDisplay: 'claude-fable-5-2',
+    episodeModelLabel: 'claude-fable-5-2 (Sonnet 5.5 client · medium)',
+    provider: 'anthropic',
+    harnessDisplay: 'Pinned Medium · Sonnet 5.5 Client',
+    scopeCategory: 'client_only',
+    scope: '12 client-only × 2',
+    onlyRunPrefix: FABLE_CO_SONNET_RUN,
+    batchNotes:
+      'Prospective client-only crossover scored under frozen grader-v1.0.0 (12 matched tasks × 2 trials = 24 episodes): assistant effort pinned to medium, byte-identical scripted opening briefs, anti-handoff client rule, Anthropic claude-sonnet-5-5 simulated client.',
+  });
+
+  const fableCoSol = processModelFile(fableCoSolFile, {
+    id: 'claude-fable-5-2-co-sol',
+    modelDisplay: 'claude-fable-5-2',
+    episodeModelLabel: 'claude-fable-5-2 (GPT-6.1 Sol client · medium)',
+    provider: 'anthropic',
+    harnessDisplay: 'Pinned Medium · GPT-6.1 Sol Client',
+    scopeCategory: 'client_only',
+    scope: '12 client-only × 2',
+    onlyRunPrefix: FABLE_CO_SOL_RUN,
+    batchNotes:
+      'Prospective client-only crossover scored under frozen grader-v1.0.0 (12 matched tasks × 2 trials = 24 episodes): identical setup to Sonnet 5.5 arm except simulated client swapped to OpenAI gpt-6.1-sol.',
+  });
+
+  const astraCoSonnet = processModelFile(astraCoSonnetFile, {
+    id: 'gpt-6-3-astra-co-sonnet',
+    modelDisplay: 'gpt-6.3-astra',
+    episodeModelLabel: 'gpt-6.3-astra (Sonnet 5.5 client · medium)',
+    provider: 'openai',
+    harnessDisplay: 'Pinned Medium · Sonnet 5.5 Client',
+    scopeCategory: 'client_only',
+    scope: '12 client-only × 2',
+    onlyRunPrefix: ASTRA_CO_SONNET_RUN,
+    batchNotes:
+      'Prospective client-only crossover scored under frozen grader-v1.0.0 (12 matched tasks × 2 trials = 24 episodes): assistant effort pinned to medium, byte-identical scripted opening briefs, anti-handoff client rule, Anthropic claude-sonnet-5-5 simulated client.',
+  });
+
+  const astraCoSol = processModelFile(astraCoSolFile, {
+    id: 'gpt-6-3-astra-co-sol',
+    modelDisplay: 'gpt-6.3-astra',
+    episodeModelLabel: 'gpt-6.3-astra (GPT-6.1 Sol client · medium)',
+    provider: 'openai',
+    harnessDisplay: 'Pinned Medium · GPT-6.1 Sol Client',
+    scopeCategory: 'client_only',
+    scope: '12 client-only × 2',
+    onlyRunPrefix: ASTRA_CO_SOL_RUN,
+    batchNotes:
+      'Prospective client-only crossover scored under frozen grader-v1.0.0 (12 matched tasks × 2 trials = 24 episodes): identical setup to Sonnet 5.5 arm except simulated client swapped to OpenAI gpt-6.1-sol.',
   });
 
   // Context-Engineering Ablation (Oracle: Standing Inbox Rules Surfaced Up Front)
@@ -1063,6 +1128,45 @@ function main() {
     astraVsOpusCross.pTwoSided,
   ]);
 
+  const sharedCoIds = [...fableCoSonnet.taskOutcomes.keys()].filter(
+    (id) =>
+      fableCoSol.taskOutcomes.has(id) &&
+      astraCoSonnet.taskOutcomes.has(id) &&
+      astraCoSol.taskOutcomes.has(id),
+  );
+  const fableVsAstraCoSonnet = pairedTaskBootstrapDiff(
+    sharedCoIds.map((id) => fableCoSonnet.taskOutcomes.get(id)!),
+    sharedCoIds.map((id) => astraCoSonnet.taskOutcomes.get(id)!),
+    BOOTSTRAP_RESAMPLES,
+    BOOTSTRAP_SEED,
+  );
+  const fableVsAstraCoSol = pairedTaskBootstrapDiff(
+    sharedCoIds.map((id) => fableCoSol.taskOutcomes.get(id)!),
+    sharedCoIds.map((id) => astraCoSol.taskOutcomes.get(id)!),
+    BOOTSTRAP_RESAMPLES,
+    BOOTSTRAP_SEED,
+  );
+  const coBetweenHolm = holmBonferroniAdjust([
+    fableVsAstraCoSonnet.pTwoSided,
+    fableVsAstraCoSol.pTwoSided,
+  ]);
+  const fableSolVsSonnetClient = pairedTaskBootstrapDiff(
+    sharedCoIds.map((id) => fableCoSol.taskOutcomes.get(id)!),
+    sharedCoIds.map((id) => fableCoSonnet.taskOutcomes.get(id)!),
+    BOOTSTRAP_RESAMPLES,
+    BOOTSTRAP_SEED,
+  );
+  const astraSolVsSonnetClient = pairedTaskBootstrapDiff(
+    sharedCoIds.map((id) => astraCoSol.taskOutcomes.get(id)!),
+    sharedCoIds.map((id) => astraCoSonnet.taskOutcomes.get(id)!),
+    BOOTSTRAP_RESAMPLES,
+    BOOTSTRAP_SEED,
+  );
+  const coWithinHolm = holmBonferroniAdjust([
+    fableSolVsSonnetClient.pTwoSided,
+    astraSolVsSonnetClient.pTwoSided,
+  ]);
+
   const fiveTrackHolm = holmBonferroniAdjust([
     fableVsAstra5.pTwoSided,
     fableVsOpus5.pTwoSided,
@@ -1208,6 +1312,86 @@ function main() {
       resamples: astraVsOpusCross.resamples,
       bootstrapSeed: astraVsOpusCross.bootstrapSeed,
     },
+    {
+      id: 'fable-vs-astra63-co-sonnet',
+      label: 'Client-Only Crossover · Anthropic claude-sonnet-5-5 Client (12 matched tasks × 2 trials · effort=medium · grader-v1.0.0)',
+      scopeCategory: 'client_only',
+      modelA: 'claude-fable-5-2 (Sonnet 5.5 client)',
+      modelB: 'gpt-6.3-astra (Sonnet 5.5 client)',
+      matchedTasks: fableVsAstraCoSonnet.matchedTasks,
+      nonZeroPairs: fableVsAstraCoSonnet.nonZeroPairs,
+      passRateA: fableCoSonnet.entry.passRate,
+      passRateB: astraCoSonnet.entry.passRate,
+      diff: fableVsAstraCoSonnet.diff,
+      ci95Low: fableVsAstraCoSonnet.ci95Low,
+      ci95High: fableVsAstraCoSonnet.ci95High,
+      pTwoSided: fableVsAstraCoSonnet.pTwoSided,
+      pHolmAdjusted: coBetweenHolm[0]!,
+      comparisonFamilySize: 2,
+      pMethod: fableVsAstraCoSonnet.pMethod,
+      resamples: fableVsAstraCoSonnet.resamples,
+      bootstrapSeed: fableVsAstraCoSonnet.bootstrapSeed,
+    },
+    {
+      id: 'fable-vs-astra63-co-sol',
+      label: 'Client-Only Crossover · OpenAI gpt-6.1-sol Client (12 matched tasks × 2 trials · effort=medium · grader-v1.0.0)',
+      scopeCategory: 'client_only',
+      modelA: 'claude-fable-5-2 (GPT-6.1 Sol client)',
+      modelB: 'gpt-6.3-astra (GPT-6.1 Sol client)',
+      matchedTasks: fableVsAstraCoSol.matchedTasks,
+      nonZeroPairs: fableVsAstraCoSol.nonZeroPairs,
+      passRateA: fableCoSol.entry.passRate,
+      passRateB: astraCoSol.entry.passRate,
+      diff: fableVsAstraCoSol.diff,
+      ci95Low: fableVsAstraCoSol.ci95Low,
+      ci95High: fableVsAstraCoSol.ci95High,
+      pTwoSided: fableVsAstraCoSol.pTwoSided,
+      pHolmAdjusted: coBetweenHolm[1]!,
+      comparisonFamilySize: 2,
+      pMethod: fableVsAstraCoSol.pMethod,
+      resamples: fableVsAstraCoSol.resamples,
+      bootstrapSeed: fableVsAstraCoSol.bootstrapSeed,
+    },
+    {
+      id: 'fable-sol-vs-sonnet-client',
+      label: 'Within-Model Client Effect · claude-fable-5-2 (GPT-6.1 Sol client − Sonnet 5.5 client)',
+      scopeCategory: 'client_only',
+      modelA: 'claude-fable-5-2 (GPT-6.1 Sol client)',
+      modelB: 'claude-fable-5-2 (Sonnet 5.5 client)',
+      matchedTasks: fableSolVsSonnetClient.matchedTasks,
+      nonZeroPairs: fableSolVsSonnetClient.nonZeroPairs,
+      passRateA: fableCoSol.entry.passRate,
+      passRateB: fableCoSonnet.entry.passRate,
+      diff: fableSolVsSonnetClient.diff,
+      ci95Low: fableSolVsSonnetClient.ci95Low,
+      ci95High: fableSolVsSonnetClient.ci95High,
+      pTwoSided: fableSolVsSonnetClient.pTwoSided,
+      pHolmAdjusted: coWithinHolm[0]!,
+      comparisonFamilySize: 2,
+      pMethod: fableSolVsSonnetClient.pMethod,
+      resamples: fableSolVsSonnetClient.resamples,
+      bootstrapSeed: fableSolVsSonnetClient.bootstrapSeed,
+    },
+    {
+      id: 'astra-sol-vs-sonnet-client',
+      label: 'Within-Model Client Effect · gpt-6.3-astra (GPT-6.1 Sol client − Sonnet 5.5 client)',
+      scopeCategory: 'client_only',
+      modelA: 'gpt-6.3-astra (GPT-6.1 Sol client)',
+      modelB: 'gpt-6.3-astra (Sonnet 5.5 client)',
+      matchedTasks: astraSolVsSonnetClient.matchedTasks,
+      nonZeroPairs: astraSolVsSonnetClient.nonZeroPairs,
+      passRateA: astraCoSol.entry.passRate,
+      passRateB: astraCoSonnet.entry.passRate,
+      diff: astraSolVsSonnetClient.diff,
+      ci95Low: astraSolVsSonnetClient.ci95Low,
+      ci95High: astraSolVsSonnetClient.ci95High,
+      pTwoSided: astraSolVsSonnetClient.pTwoSided,
+      pHolmAdjusted: coWithinHolm[1]!,
+      comparisonFamilySize: 2,
+      pMethod: astraSolVsSonnetClient.pMethod,
+      resamples: astraSolVsSonnetClient.resamples,
+      bootstrapSeed: astraSolVsSonnetClient.bootstrapSeed,
+    },
   ];
 
   const adversarialBreakdown: AdversarialScenarioRow[] = Object.entries(ADVERSARIAL_META).map(
@@ -1230,6 +1414,10 @@ function main() {
     fable5.entry,
     astra5.entry,
     opus5.entry,
+    fableCoSonnet.entry,
+    fableCoSol.entry,
+    astraCoSonnet.entry,
+    astraCoSol.entry,
     fableCross.entry,
     astraCross.entry,
     opusCross.entry,
@@ -1245,6 +1433,10 @@ function main() {
     ...fable5.episodes,
     ...astra5.episodes,
     ...opus5.episodes,
+    ...fableCoSonnet.episodes,
+    ...fableCoSol.episodes,
+    ...astraCoSonnet.episodes,
+    ...astraCoSol.episodes,
     ...fableCross.episodes,
     ...astraCross.episodes,
     ...opusCross.episodes,
@@ -1255,6 +1447,10 @@ function main() {
     ...fable5.replayPayloads,
     ...astra5.replayPayloads,
     ...opus5.replayPayloads,
+    ...fableCoSonnet.replayPayloads,
+    ...fableCoSol.replayPayloads,
+    ...astraCoSonnet.replayPayloads,
+    ...astraCoSol.replayPayloads,
     ...fableCross.replayPayloads,
     ...astraCross.replayPayloads,
     ...opusCross.replayPayloads,

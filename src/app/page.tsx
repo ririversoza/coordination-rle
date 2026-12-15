@@ -149,7 +149,7 @@ export default function GuidePage() {
         Published by <strong>Riri Versoza, Magic Labs Research</strong> (reference evaluations run
         December 14, 2026; grader frozen at <code>v1.0.0</code>). Full engine, deterministic grader,
         released task specs,{' '}
-        <a href="/run-provenance.json">sanitized run provenance manifest</a>, and all 256 replays
+        <a href="/run-provenance.json">sanitized run provenance manifest</a>, and all 352 replays
         are open source on{' '}
         <a
           href="https://github.com/ririversoza/coordination-rle"
@@ -555,10 +555,11 @@ export default function GuidePage() {
             <h2>8. Open Source, Verification CLI &amp; BYOK Evaluation</h2>
             <p>
               External researchers can audit the exact TypeScript world engine, deterministic
-              grader, all released tasks, and <strong>all 256/256 benchmark episodes</strong> (144
-              five-track episodes across Fable 5.2, Astra 6.3, and Opus 5.5 + 72 OpenAI-client
-              crossover episodes + 40 adversarial episodes across Fable 5.2 and Astra 6.3) directly
-              on{' '}
+              grader, all released tasks, and <strong>all 352/352 benchmark episodes</strong> (144
+              five-track episodes across Fable 5.2, Astra 6.3, and Opus 5.5 + 96 prospective
+              client-only crossover episodes isolating Sonnet 5.5 vs. GPT-6.1 Sol clients under
+              frozen <code>grader-v1.0.0</code> + 72 OpenAI <code>gpt-4.1</code> crossover episodes
+              + 40 adversarial episodes across Fable 5.2 and Astra 6.3) directly on{' '}
               <a
                 href="https://github.com/ririversoza/coordination-rle"
                 target="_blank"
@@ -570,7 +571,7 @@ export default function GuidePage() {
               any model live on <Link href="/benchmark">Run Your Model (BYOK)</Link>.
             </p>
             <pre style={{ margin: '10px 0 14px' }}>
-              <code>{`# Independently replay & verify all 256 published verdicts + 34 gold-action tasks locally
+              <code>{`# Independently replay & verify all 352 published verdicts + 34 gold-action tasks locally
 git clone https://github.com/ririversoza/coordination-rle.git
 cd coordination-rle && npm install && npm run rescore`}</code>
             </pre>
@@ -579,24 +580,27 @@ cd coordination-rle && npm install && npm run rescore`}</code>
                 <strong>Released Split Manifest SHA-256 (24 5-Track + 10 Adversarial IDs):</strong>{' '}
                 <code>{benchmark.releasedManifestSha256}</code> ·{' '}
                 <a href="/run-provenance.json">
-                  Execution Provenance &amp; 256 Replay SHA-256 Checksums (JSON) ↗
+                  Execution Provenance &amp; 352 Replay SHA-256 Checksums (JSON) ↗
                 </a>
               </p>
             )}
             <div className="callout callout-warn">
-              <strong>Simulated client disclosure &amp; alternative-configuration crossover:</strong>{' '}
+              <strong>Simulated client disclosure &amp; prospective client-only crossover:</strong>{' '}
               Every episode pairs the <strong>Evaluated Assistant</strong> with a bounded{' '}
               <strong>Simulated Client</strong>. The full 24-task baseline held the simulated client
-              fixed at <code>claude-sonnet-5-5</code> (with provider-default decoding and
-              model-written opening briefs). We also ran a 12-task crossover (72 episodes) with an{' '}
-              <strong>OpenAI <code>gpt-4.1</code> (<code>temperature = 0</code>)</strong> simulated
-              client, pinned <code>effort = medium</code> across all 3 models, byte-identical
-              deterministic scripted opening briefs, and an anti-handoff client rule — where{' '}
-              <code>claude-fable-5-2</code> also led (18/24 = 75.0% vs. Astra 10/24 = 41.7% and
-              Opus 5/24 = 20.8%). Because four variables changed together, this crossover is a
-              descriptive robustness check and does not isolate client-vendor bias alone. Published
-              cost-per-episode figures reflect <strong>evaluated assistant tokens only</strong>{' '}
-              (excluding simulated-client tokens).
+              fixed at <code>claude-sonnet-5-5</code>. To directly isolate client-vendor effects, we
+              ran a <strong>prospective 12-task client-only crossover (96 episodes)</strong> under
+              frozen <code>grader-v1.0.0</code> holding everything identical (<code>effort = medium</code>,
+              byte-identical scripted opening briefs, anti-handoff rule) and varying <strong>only</strong>{' '}
+              the simulated client between <strong>Anthropic <code>claude-sonnet-5-5</code></strong>{' '}
+              and <strong>OpenAI <code>gpt-6.1-sol</code></strong>: <code>claude-fable-5-2</code>{' '}
+              scored <strong>22/24 (91.7%)</strong> under both clients (Δ = 0.0 pp,{' '}
+              <code>p = 1.0000</code>), while <code>gpt-6.3-astra</code> scored{' '}
+              <strong>11/24 (45.8%)</strong> under Sonnet 5.5 vs. <strong>13/24 (54.2%)</strong>{' '}
+              under GPT-6.1 Sol (Δ = +8.3 pp, <code>p = 0.7656</code>). We also publish the earlier
+              12-task <code>gpt-4.1</code> (<code>temperature = 0</code>) crossover (72 episodes;
+              Fable 18/24, Astra 10/24, Opus 5/24). Published cost-per-episode figures reflect{' '}
+              <strong>evaluated assistant tokens only</strong> (excluding simulated-client tokens).
             </div>
           </section>
 
@@ -717,15 +721,25 @@ cd coordination-rle && npm install && npm run rescore`}</code>
                 vs. Astra raw <code>p = 0.0083</code>, Holm <code>p_adj = 0.0083</code>). On the
                 10-task Adversarial
                 Suite (20 episodes/model), Fable solved 20/20 (100.0%) vs. Astra 17/20 (85.0%,
-                exact <code>p = 0.5000</code>, descriptive). In the 12-task OpenAI-client crossover
-                (<code>gpt-4.1</code> at <code>temp=0</code>, pinned <code>effort=medium</code>,
-                byte-identical scripted openings, anti-hand-off rule), Fable also led at 18/24
-                (75.0%) vs. Astra 10/24 (41.7%, Δ = +33.3 pp, raw <code>p = 0.1563</code>, Holm{' '}
+                exact <code>p = 0.5000</code>, descriptive). In the{' '}
+                <strong>prospective 12-task client-only crossover</strong> (96 episodes scored at
+                run time under frozen <code>grader-v1.0.0</code>, <code>effort = medium</code>,
+                identical scripted openings &amp; anti-handoff rule, varying only the simulated
+                client), Fable scored 22/24 (91.7%) under <code>claude-sonnet-5-5</code> and 22/24
+                (91.7%) under <code>gpt-6.1-sol</code> (within-model Δ = 0.0 pp, raw{' '}
+                <code>p = 1.0000</code>, Holm <code>p_adj = 1.0000</code>), while Astra scored
+                11/24 (45.8%) under Sonnet 5.5 and 13/24 (54.2%) under GPT-6.1 Sol (within-model
+                Δ = +8.3 pp, raw <code>p = 0.7656</code>, Holm <code>p_adj = 1.0000</code>; Fable −
+                Astra under Sonnet 5.5 Δ = +45.8 pp, raw <code>p = 0.0156</code>, Holm{' '}
+                <code>p_adj = 0.0313</code>; under GPT-6.1 Sol Δ = +37.5 pp, raw{' '}
+                <code>p = 0.0625</code>, Holm <code>p_adj = 0.0625</code>). In the earlier 12-task
+                <code>gpt-4.1</code> (<code>temp=0</code>) crossover, Fable led at 18/24 (75.0%)
+                vs. Astra 10/24 (41.7%, Δ = +33.3 pp, raw <code>p = 0.1563</code>, Holm{' '}
                 <code>p_adj = 0.3125</code>) and Opus 5/24 (20.8%, Δ = +54.2 pp, raw{' '}
                 <code>p = 0.0039</code>, Holm <code>p_adj = 0.0117</code>; Astra vs. Opus raw{' '}
                 <code>p = 0.3750</code>, <code>p_adj = 0.3750</code>). Because the 24 five-track
-                tasks share 4 core templates and the crossover changed four variables together,
-                broader cross-domain rankings and client-vendor isolation remain descriptive.
+                tasks share 4 core templates, broader cross-domain rankings remain descriptive until
+                evaluated on a preregistered multi-template holdout.
               </li>
             </ul>
           </section>
