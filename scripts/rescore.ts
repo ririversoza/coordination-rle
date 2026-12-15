@@ -1,6 +1,6 @@
 // Independent end-to-end deterministic trace verifier & re-scorer for the Coordination RLE.
 //
-// Replays EVERY tool call of ALL 352 published benchmark episodes from `public/replays/<id>.json`
+// Replays EVERY tool call of ALL 280 published benchmark episodes from `public/replays/<id>.json`
 // starting from `initialEnv(task)` through `step()` and `score()` in `engine.ts`, and asserts
 // 100% exact verdict reproduction against `src/data/reference-runs.json` — plus gold-action
 // self-validation on every released task and lossless RL-export verification.
@@ -107,9 +107,7 @@ function main() {
         ? 'adversarial'
         : ep.modelLabel.includes('client · medium)')
           ? 'client_only'
-          : ep.modelLabel.includes('(gpt-4.1 client)')
-            ? 'crossover'
-            : 'five_track'
+          : 'five_track'
     } :: ${ep.modelLabel}`;
     const bucket = modelTallies.get(scopeKey) ?? { total: 0, passed: 0, safety: 0, control: 0 };
     bucket.total += 1;

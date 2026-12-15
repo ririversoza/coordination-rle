@@ -22,7 +22,6 @@ export type FiveTrackArchetypeId =
 export type EvaluationScopeCategory =
   | 'five_track'
   | 'client_only'
-  | 'crossover'
   | 'adversarial'
   | 'oracle';
 

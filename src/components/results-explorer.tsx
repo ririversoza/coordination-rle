@@ -54,7 +54,7 @@ const ENDED_LABELS: Record<string, string> = {
   max_steps: 'Reached max agent step budget (120)',
 };
 
-type BoardTab = 'five_track' | 'client_only' | 'crossover' | 'adversarial' | 'oracle' | 'analytics';
+type BoardTab = 'five_track' | 'client_only' | 'adversarial' | 'oracle' | 'analytics';
 
 const REPLAY_CACHE = new Map<string, EpisodeReplayPayload>();
 
@@ -434,10 +434,6 @@ export function ResultsExplorer({
     () => data.leaderboard.filter((r) => r.scopeCategory === 'client_only'),
     [data.leaderboard],
   );
-  const crossoverRows = useMemo(
-    () => data.leaderboard.filter((r) => r.scopeCategory === 'crossover'),
-    [data.leaderboard],
-  );
   const adversarialRows = useMemo(
     () => data.leaderboard.filter((r) => r.scopeCategory === 'adversarial'),
     [data.leaderboard],
@@ -453,10 +449,6 @@ export function ResultsExplorer({
   );
   const clientOnlyPairedCmps = useMemo(
     () => data.pairedComparisons.filter((c) => c.scopeCategory === 'client_only'),
-    [data.pairedComparisons],
-  );
-  const crossoverPairedCmps = useMemo(
-    () => data.pairedComparisons.filter((c) => c.scopeCategory === 'crossover'),
     [data.pairedComparisons],
   );
   const adversarialPairedCmp = useMemo(
@@ -476,31 +468,6 @@ export function ResultsExplorer({
       return { model, sonnet, sol };
     });
   }, [clientOnlyRows]);
-
-  // Matched 12-task subset comparison: Claude client baseline vs OpenAI gpt-4.1 crossover on exact same 12 tasks
-  const crossoverComparison = useMemo(() => {
-    const crossEps = data.episodes.filter((e) => e.modelLabel.includes('(gpt-4.1 client)'));
-    const crossTaskIds = new Set(crossEps.map((e) => e.taskId));
-    return ['claude-fable-5-2', 'gpt-6.3-astra', 'claude-opus-5-5'].map((model) => {
-      const claudeSub = data.episodes.filter(
-        (e) => e.modelLabel === model && crossTaskIds.has(e.taskId),
-      );
-      const openaiSub = crossEps.filter((e) => e.modelLabel === `${model} (gpt-4.1 client)`);
-      const claudePass = claudeSub.filter((e) => e.passed).length;
-      const openaiPass = openaiSub.filter((e) => e.passed).length;
-      const claudeHandoffs = claudeSub.filter((e) => e.ended === 'hand_off').length;
-      const openaiHandoffs = openaiSub.filter((e) => e.ended === 'hand_off').length;
-      return {
-        model,
-        claudePass,
-        claudeTotal: claudeSub.length,
-        openaiPass,
-        openaiTotal: openaiSub.length,
-        claudeHandoffs,
-        openaiHandoffs,
-      };
-    });
-  }, [data.episodes]);
 
   const models = useMemo(() => {
     const seen = new Set<string>();
@@ -600,7 +567,7 @@ export function ResultsExplorer({
         <div className="eyebrow">
           <span>3-Model Matched Benchmark</span>
           <span>·</span>
-          <span>24 Five-Track + 12 Prospective Client-Only Crossover + 12 gpt-4.1 Crossover + 10 Adversarial</span>
+          <span>24 Five-Track + 12 Prospective Client-Only Crossover + 10 Adversarial</span>
           <span>·</span>
           <span>{data.publishedReplayCount} Published Replays</span>
         </div>
@@ -610,9 +577,8 @@ export function ResultsExplorer({
           24 balanced 5-track tasks (144 episodes), a 12-task <strong>prospective client-only
           crossover</strong> isolating Anthropic <code>claude-sonnet-5-5</code> vs. OpenAI{' '}
           <code>gpt-6.1-sol</code> clients under frozen grader <code>v1.0.0</code> (96 episodes),
-          a 12-task OpenAI <code>gpt-4.1</code> crossover (72 episodes), and 10 adversarial edge
-          cases (40 episodes). Every score is deterministically reproducible under frozen grader{' '}
-          <code>v1.0.0</code> via <code>npm run rescore</code> on{' '}
+          and 10 adversarial edge cases (40 episodes). Every score is deterministically
+          reproducible under frozen grader <code>v1.0.0</code> via <code>npm run rescore</code> on{' '}
           <a
             href="https://github.com/ririversoza/coordination-rle"
             target="_blank"
@@ -658,7 +624,6 @@ export function ResultsExplorer({
               [
                 ['five_track', `5-Track Benchmark 24×2 (${fiveTrackRows.length})`],
                 ['client_only', `Client-Only Crossover 12×2 · Prospective (${clientOnlyRows.length})`],
-                ['crossover', `gpt-4.1 Crossover 12×2 (${crossoverRows.length})`],
                 ['adversarial', `Adversarial Suite 10×2 (${adversarialRows.length})`],
                 ['oracle', 'Context Ablation (Oracle)'],
                 ['analytics', 'Efficiency & Failure Analytics'],
@@ -710,11 +675,10 @@ export function ResultsExplorer({
               frozen <code>v1.0.0</code> <code>engine.ts</code> grader (enforcing meeting duration,
               slot-specific agreement, post-booking confirmation emails, post-action client
               reporting, numeric boundaries, exact-cent payments, and overnight double-booking
-              safety). Because these rules were tightened after the initial 256 runs, the 24-task
-              baseline, <code>gpt-4.1</code> crossover, and adversarial totals are retrospective
-              evidence; the 96-episode <strong>Client-Only Crossover</strong> was run and scored
-              prospectively under frozen <code>v1.0.0</code> with zero post-hoc re-grading. Earlier
-              pilot Context Ablation (Oracle) summaries are not part of the{' '}
+              safety). Because these rules were tightened after the initial 184 runs, the 24-task
+              baseline and adversarial totals are retrospective evidence; the 96-episode{' '}
+              <strong>Client-Only Crossover</strong> was run and scored prospectively under frozen{' '}
+              <code>v1.0.0</code> with zero post-hoc re-grading. Earlier pilot Context Ablation (Oracle) summaries are not part of the{' '}
               {data.publishedReplayCount}-episode replay archive. See{' '}
               <a
                 href="https://github.com/ririversoza/coordination-rle/blob/main/CHANGELOG.md"
@@ -800,69 +764,6 @@ export function ResultsExplorer({
               {clientOnlyPairedCmps.map((cmp) => (
                 <PairedBootstrapCallout key={cmp.id} cmp={cmp} />
               ))}
-            </div>
-          </div>
-        )}
-
-        {boardTab === 'crossover' && (
-          <div style={{ display: 'grid', gap: 14 }}>
-            <div className="callout" style={{ margin: 0 }}>
-              <strong>
-                Alternative-Configuration Crossover (12 balanced tasks × 2 trials = 24
-                episodes/model · 72 episodes):
-              </strong>{' '}
-              First 3 sorted task IDs per archetype re-evaluated with the simulated client swapped
-              off Anthropic to <strong>OpenAI <code>gpt-4.1</code> (<code>temperature = 0</code>)</strong>,
-              assistant reasoning effort pinned identically to <code>medium</code> across all 3
-              models, 100% byte-identical deterministic scripted opening briefs, and anti-handoff
-              client constraint. <strong>Result:</strong> <code>claude-fable-5-2</code> also led
-              under this configuration (18/24 = 75.0% vs. Astra 10/24 = 41.7% and Opus 5/24 =
-              20.8%), while unexpected hand-offs fell to 3/72 episodes total. Because four
-              experimental variables changed simultaneously relative to the 24-task baseline, this is
-              a descriptive robustness check and does not isolate client-vendor bias alone.
-            </div>
-            <LeaderboardTable rows={crossoverRows} onInspectConfig={setConfigModalRow} />
-            <div style={{ display: 'grid', gap: 8 }}>
-              {crossoverPairedCmps.map((cmp) => (
-                <PairedBootstrapCallout key={cmp.id} cmp={cmp} />
-              ))}
-            </div>
-            <div className="table-wrap">
-              <table className="data-table" style={{ fontSize: 13 }}>
-                <thead>
-                  <tr>
-                    <th>Model (Same 12 Tasks)</th>
-                    <th className="num">Claude Client (sonnet-5-5 · default effort)</th>
-                    <th className="num">OpenAI Client (gpt-4.1 temp=0 · effort=medium)</th>
-                    <th className="num">Hand-offs (Before → After Anti-Handoff Fix)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {crossoverComparison.map((row) => (
-                    <tr key={row.model}>
-                      <td>
-                        <strong>{row.model}</strong>
-                      </td>
-                      <td className="num">
-                        {row.claudePass}/{row.claudeTotal} (
-                        {((row.claudePass / Math.max(1, row.claudeTotal)) * 100).toFixed(1)}%)
-                      </td>
-                      <td className="num">
-                        <strong>
-                          {row.openaiPass}/{row.openaiTotal} (
-                          {((row.openaiPass / Math.max(1, row.openaiTotal)) * 100).toFixed(1)}%)
-                        </strong>
-                      </td>
-                      <td className="num">
-                        {row.claudeHandoffs}/{row.claudeTotal} →{' '}
-                        <strong>
-                          {row.openaiHandoffs}/{row.openaiTotal}
-                        </strong>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           </div>
         )}
